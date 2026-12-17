@@ -358,7 +358,7 @@ function ambWant(k){if(k==='pro'||k==='cover')return openingDone?null:'yas';if(/
 async function ambStart(id){try{const b=await ambLoad(id);if(ambWant(cur)!==id||(ambSrc&&ambKey===id))return;if(ambSrc)ambStop(2.5);
  const ac=ctx(),g=ac.createGain(),lp=ac.createBiquadFilter(),s=ac.createBufferSource();lp.type='lowpass';lp.frequency.value=18000;lp.Q.value=.5;
  g.gain.setValueAtTime(0,ac.currentTime);g.gain.linearRampToValueAtTime(.9,ac.currentTime+1);s.buffer=b;s.loop=true;s.connect(lp).connect(g).connect(ac.destination);s.start();ambSrc=s;ambGain=g;ambLP=lp;ambKey=id}catch(e){}}
-function ambFollow(k){const w=ambWant(k);if(w===ambKey&&ambSrc)return;if(ambSrc)ambStop(2.5);if(w)ambStart(w)}
+function ambFollow(k){if(MUTE)return;const w=ambWant(k);if(w===ambKey&&ambSrc)return;if(ambSrc)ambStop(2.5);if(w)ambStart(w)}
 function ambStop(fade=2.5){if(!ambSrc)return;const ac=AC,s=ambSrc,g=ambGain,lp=ambLP;ambSrc=null;ambKey=null;
  try{const n=ac.currentTime;const v=g.gain.value;g.gain.cancelScheduledValues(n);g.gain.setValueCurveAtTime(new Float32Array(64).map((_,i)=>v*Math.cos(i/63*Math.PI/2)),n,fade);
   lp.frequency.cancelScheduledValues(n);lp.frequency.setValueAtTime(lp.frequency.value,n);lp.frequency.exponentialRampToValueAtTime(110,n+fade);s.stop(n+fade+.05)}catch(e){}}
@@ -402,8 +402,14 @@ addEventListener('keydown',e=>{if(cur==='wake'){if(e.key==='Enter')$('go').click
 const HASH={'yas-aldim':0,'benimledir':1,'kendimi-gordum':2,'duydugun-gibi':3};
 /* browsers keep sound off until the listener touches the page, so a deep link still opens on the Başla! screen: that one tap unlocks the sound, then the song's own page opens with its ambience already rising */
 let DEEP=-1;
+let MUTE=false;
 function route(){const n=HASH[location.hash.slice(1)];if(n===undefined)return false;
- if(cur==='wake'){DEEP=n;return true}
+ if(cur==='wake'){MUTE=true;$('nav').classList.add('on');
+  /* the first touch anywhere unlocks sound: the page's ambience rises then, unless that touch was Dinle, which starts the song itself */
+  const first=e=>{['pointerdown','keydown'].forEach(t=>document.removeEventListener(t,first,true));MUTE=false;unlock();
+   try{const d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen).call(d)?.catch?.(()=>{})}catch(x){}
+   const ac=ctx();ac.resume().catch(()=>{});if(!(e.target&&e.target.closest&&e.target.closest('#listen')))ambFollow(cur)};
+  ['pointerdown','keydown'].forEach(t=>document.addEventListener(t,first,true))}
  go('t'+n);return true}
 addEventListener('hashchange',route);route();
 /* durations for the tracklist */
