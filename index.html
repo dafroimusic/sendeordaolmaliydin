@@ -288,7 +288,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b
 
 function unlock(){try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
  try{const a=new Audio('data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==');a.play().catch(()=>{})}catch(e){}try{ctx().resume()}catch(e){}}
-document.addEventListener('pointerdown',()=>{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})},true);
+['pointerdown','pointerup','touchend','click','keydown'].forEach(t=>document.addEventListener(t,()=>{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})},true));
 $('go').onclick=()=>{unlock();try{const d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen).call(d)?.catch?.(()=>{})}catch(e){}
  $('nav').classList.add('on');try{ctx().resume()}catch(e){}getBuf(TR[DEEP<0?0:DEEP].id).catch(()=>{});if(DEEP>=0){const n=DEEP;DEEP=-1;go('t'+n)}else go('pro')};
 
@@ -415,10 +415,14 @@ let MUTE=false;
 function route(){const n=HASH[location.hash.slice(1)];if(n===undefined)return false;
  if(cur==='wake'){MUTE=true;$('nav').classList.add('on');
   /* the first touch anywhere unlocks sound: the page's ambience rises then, unless that touch was Dinle, which starts the song itself */
-  const first=e=>{['pointerdown','keydown'].forEach(t=>document.removeEventListener(t,first,true));MUTE=false;unlock();
-   try{const d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen).call(d)?.catch?.(()=>{})}catch(x){}
-   const ac=ctx();ac.resume().catch(()=>{});if(!(e.target&&e.target.closest&&e.target.closest('#listen')))ambFollow(cur)};
-  ['pointerdown','keydown'].forEach(t=>document.addEventListener(t,first,true))}
+  /* phones only allow sound when the finger lifts (touchend / pointerup / click), never on touchdown, so listen to those; a scroll does not unlock, so keep listening until the sound is really running */
+  const EV=['pointerup','touchend','click','keydown'];let busy=false;
+  const first=e=>{if(busy)return;unlock();const ac=ctx();const isListen=!!(e.target&&e.target.closest&&e.target.closest('#listen'));
+   ac.resume().catch(()=>{});
+   if(ac.state==='running'||!busy){busy=true;setTimeout(()=>{busy=false;if(ac.state!=='running')return;
+    EV.forEach(t=>document.removeEventListener(t,first,true));MUTE=false;
+    if(!isListen&&cur!=='play')ambFollow(cur)},60)}};
+  EV.forEach(t=>document.addEventListener(t,first,true))}
  go('t'+n);return true}
 addEventListener('hashchange',route);route();
 /* durations for the tracklist */
