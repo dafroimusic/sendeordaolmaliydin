@@ -293,7 +293,7 @@ $('go').onclick=()=>{unlock();try{const d=document.documentElement;(d.requestFul
  $('nav').classList.add('on');try{ctx().resume()}catch(e){}getBuf(TR[DEEP<0?0:DEEP].id).catch(()=>{});if(DEEP>=0){const n=DEEP;DEEP=-1;go('t'+n)}else go('pro')};
 
 async function prologue(tok){const box=$('protxt');box.innerHTML='';box.style.transition='none';box.style.opacity='';box.style.filter='';box.classList.remove('final');$('pro').classList.remove('lit','end');
- const v=$('wakev');try{v.currentTime=0;v.playbackRate=.5;await v.play()}catch(e){}
+ const v=$('wakev');try{v.currentTime=0;v.playbackRate=.5;v.play()?.catch?.(()=>{})}catch(e){}
  setTimeout(()=>$('pro').classList.add('lit'),400);
  for(const para of PRO){
   box.classList.toggle('final',para===PRO[PRO.length-1]);
