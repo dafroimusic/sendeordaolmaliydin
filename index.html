@@ -205,6 +205,7 @@ button{font:inherit;color:inherit}
 @keyframes soonglow{50%{color:#ffd8d6;text-shadow:0 0 18px #ff3b30,0 0 60px #ff3b30}}
 #epi.done .again{opacity:1}
 </style>
+<button id="snd" type="button" aria-label="Sesi aç"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>Sesi aç</button>
 <section class="scene" id="epi" aria-label="Son">
   <div class="art" aria-hidden="true"><img src="img/eyes.webp" alt=""></div><div class="vig"></div>
   <div class="txt tw glow" id="epitxt" aria-live="polite"></div>
@@ -215,13 +216,18 @@ button{font:inherit;color:inherit}
 </main>
 
 <style>
+#snd{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));translate:-50% 0;z-index:20;display:none;align-items:center;gap:10px;min-height:44px;padding:0 20px;border:1px solid #a3140e;background:#1a0807e6;color:#ffe3e1;font:inherit;font-size:15px;letter-spacing:.04em;box-shadow:0 0 18px #ff3b3055;animation:sndpulse 2.4s ease-in-out infinite;cursor:pointer;transition:opacity .6s}
+#snd svg{width:20px;height:20px;fill:none;stroke:#ff8a84;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#snd.on{display:inline-flex}#snd.off{opacity:0;pointer-events:none}
+@keyframes sndpulse{50%{box-shadow:0 0 30px #ff3b30aa;border-color:#ff3b30}}
 #nav{position:fixed;left:0;right:0;bottom:0;z-index:15;display:none;align-items:center;gap:6px;padding:6px max(2vw,10px);background:linear-gradient(0deg,#000e,#0000);overflow-x:auto;scrollbar-width:none}
 #nav.on{display:flex}
-#nav .who{color:var(--dim);font-size:14px;white-space:nowrap;margin-right:auto;padding-right:14px}
+#nav .who{color:var(--dim);font-size:14px;white-space:nowrap;margin-right:auto;padding-right:14px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#nav button:first-of-type{margin-left:auto}
 #nav button{flex:none;background:none;border:0;border-bottom:1px solid transparent;color:var(--dim);cursor:pointer;min-height:44px;padding:0 10px;font-size:15px;white-space:nowrap}
 #nav button:hover{color:var(--ink)}
 #nav button[aria-current=true]{color:#ffe3e1;border-bottom-color:var(--glow);text-shadow:0 0 12px var(--glow)}
-@media(max-width:700px){#nav .who{display:none}}
+@media(max-width:1100px){#nav .who{display:none}}
 </style>
 <nav id="nav" aria-label="Bölümler"><span class="who">Da Froi · Sen De Orda Olmalıydın</span></nav>
 
@@ -421,8 +427,11 @@ function route(){const n=HASH[location.hash.slice(1)];if(n===undefined)return fa
    ac.resume().catch(()=>{});
    if(ac.state==='running'||!busy){busy=true;setTimeout(()=>{busy=false;if(ac.state!=='running')return;
     EV.forEach(t=>document.removeEventListener(t,first,true));MUTE=false;
+    const sb=$('snd');sb.classList.add('off');setTimeout(()=>sb.classList.remove('on'),700);
     if(!isListen&&cur!=='play')ambFollow(cur)},60)}};
-  EV.forEach(t=>document.addEventListener(t,first,true))}
+  EV.forEach(t=>document.addEventListener(t,first,true));
+  /* phones: a clear button, since no phone browser lets sound start before a tap */
+  if(matchMedia('(pointer:coarse)').matches)$('snd').classList.add('on')}
  go('t'+n);return true}
 addEventListener('hashchange',route);route();
 /* durations for the tracklist */
