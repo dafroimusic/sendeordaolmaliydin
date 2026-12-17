@@ -281,7 +281,7 @@ function unlock(){try{if(navigator.audioSession)navigator.audioSession.type='pla
  try{const a=new Audio('data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==');a.play().catch(()=>{})}catch(e){}try{ctx().resume()}catch(e){}}
 document.addEventListener('pointerdown',()=>{if(AC&&AC.state!=='running')AC.resume().catch(()=>{})},true);
 $('go').onclick=()=>{unlock();try{const d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen).call(d)?.catch?.(()=>{})}catch(e){}
- $('nav').classList.add('on');try{ctx().resume()}catch(e){}getBuf(TR[0].id).catch(()=>{});go('pro')};
+ $('nav').classList.add('on');try{ctx().resume()}catch(e){}getBuf(TR[DEEP<0?0:DEEP].id).catch(()=>{});if(DEEP>=0){const n=DEEP;DEEP=-1;go('t'+n)}else go('pro')};
 
 async function prologue(tok){const box=$('protxt');box.innerHTML='';box.style.transition='none';box.style.opacity='';box.style.filter='';box.classList.remove('final');$('pro').classList.remove('lit','end');
  const v=$('wakev');try{v.currentTime=0;v.playbackRate=.5;await v.play()}catch(e){}
@@ -400,14 +400,17 @@ addEventListener('keydown',e=>{if(cur==='wake'){if(e.key==='Enter')$('go').click
 
 /* deep links from the printed magazine: #yas-aldim, #benimledir, #kendimi-gordum, #duydugun-gibi open that song's page */
 const HASH={'yas-aldim':0,'benimledir':1,'kendimi-gordum':2,'duydugun-gibi':3};
+/* browsers keep sound off until the listener touches the page, so a deep link still opens on the Başla! screen: that one tap unlocks the sound, then the song's own page opens with its ambience already rising */
+let DEEP=-1;
 function route(){const n=HASH[location.hash.slice(1)];if(n===undefined)return false;
- $('nav').classList.add('on');document.addEventListener('pointerdown',unlock,{once:true,capture:true});go('t'+n);return true}
+ if(cur==='wake'){DEEP=n;return true}
+ go('t'+n);return true}
 addEventListener('hashchange',route);route();
 /* durations for the tracklist */
 /* the ambience is fetched first, before anything heavy, and Başla! only appears once it is ready, so it can never start late */
 const showGo=()=>$('wake').classList.add('ready');
 const gate=setTimeout(showGo,10000);
-ambLoad().then(()=>{clearTimeout(gate);showGo();const v=$('wakev');v.preload='auto';v.src='img/wake.mp4';['benim','kendimi','duydugun'].forEach(id=>ambLoad(id).catch(()=>{}))}).catch(()=>{showGo();const v=$('wakev');v.src='img/wake.mp4'});
+ambLoad(DEEP>=0?TR[DEEP].id:'yas').then(()=>{clearTimeout(gate);showGo();const v=$('wakev');v.preload='auto';v.src='img/wake.mp4';['yas','benim','kendimi','duydugun'].forEach(id=>ambLoad(id).catch(()=>{}))}).catch(()=>{showGo();const v=$('wakev');v.src='img/wake.mp4'});
 songs().then(m=>{TR.forEach((x,i)=>{const s=document.querySelectorAll('#tl small')[i];if(s)s.textContent=fmt(m[x.id].dur)})}).catch(()=>{});
 }</script>
 </body></html>
