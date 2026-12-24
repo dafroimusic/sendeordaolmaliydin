@@ -17,6 +17,8 @@ button{font:inherit;color:inherit}
 .glow{text-shadow:0 0 10px var(--glow),0 0 34px #ff3b3088}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
+<div id="ld" aria-label="Yükleniyor"><div class="t"></div><div class="bar"><i></i></div></div>
+
 
 <style>
 #stage{position:fixed;inset:0;perspective:2400px;overflow:hidden}
@@ -40,6 +42,17 @@ button{font:inherit;color:inherit}
 <main id="stage">
 
 <style>
+/* loading screen: typewriter title, an ember line that fills, burns away when everything needed is in */
+#ld{position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity 1.2s ease}
+/* the title is typed and dissolved exactly like the lyric videos: same glow, each fresh key red and blurred for .45 s, letters burn away in a scattered order */
+#ld .t{text-align:center;width:90vw;font-size:clamp(28px,6.4vw,62px);line-height:1.3;color:#fcc0be;text-shadow:0 0 12px #ff3b30,0 0 38px #ff3b3077}
+#ld .t span{display:inline-block;white-space:pre;opacity:0}#ld .t .w{display:inline-block;white-space:nowrap;opacity:1}
+#ld .bar{width:min(260px,60vw);height:2px;background:#2a0b0a;margin-top:26px;overflow:visible;opacity:0;animation:shade .4s .3s forwards}
+#ld .bar i{display:block;height:100%;width:0;background:#ff3b30;box-shadow:0 0 8px #ff3b30,0 0 18px #ff3b30;transition:width .35s ease}
+#ld.out{pointer-events:none}#ld.gone{opacity:0}
+#ld.out .bar{opacity:0;transition:opacity .4s}
+@keyframes lburn{0%{opacity:1}20%{color:#fff;text-shadow:0 0 18px #ff3b30,0 0 50px #ff3b30}100%{color:#0000;text-shadow:0 0 60px #ff3b3000;letter-spacing:.5em;filter:blur(8px);opacity:0}}
+@keyframes key2{to{opacity:1}}
 #wake{background:#000}
 #wake .eyes{position:absolute;left:50%;top:38%;width:min(1000px,100vw);translate:-50% -50%}
 #wake .eyes img{display:block;width:100%;height:auto;animation:eyebreathe 6s ease-in-out infinite}
@@ -432,10 +445,11 @@ const player={el:false,ahead:()=>99,gen:0,on:false,id:null,S:null,off:0,t0:0,src
   catch(e){if(g===this.gen)$('vmsg').textContent='Şarkı yüklenemedi. Sayfayı yenileyip tekrar dene.'}}};
 // as soon as the site opens, the first seconds of all four songs are fetched, so any song starts instantly
 // the playing song always comes first: anything else is fetched only while it has 20 s or more queued
-function idle(){return new Promise(r=>{const ch=()=>{if(!player.loading&&(!player.on||player.ahead()>20))r();else setTimeout(ch,400)};ch()})}
+let LDdone=false;   // set when the loading screen has what it needs
+function idle(){return new Promise(r=>{const ch=()=>{if(!LDdone){setTimeout(ch,200);return}if(!player.loading&&(!player.on||player.ahead()>20))r();else setTimeout(ch,400)};ch()})}
 // the song this page opens on starts buffering right away, so ▶ plays at once
-setTimeout(async()=>{try{const S=await songs(),h=HASH[location.hash.slice(1)],T=S[TR[h!==undefined?h:0].id];
-  if(!EL.src||EL.src.startsWith('blob:')){EL.src=new URL(pickSrc(T),location.href).href;EL.preload='auto';EL.load()}}catch(e){}},300);
+(async()=>{try{await idle();const S=await songs(),h=HASH[location.hash.slice(1)],T=S[TR[h!==undefined?h:0].id];
+  if(!EL.src||EL.src.startsWith('blob:')){EL.src=new URL(pickSrc(T),location.href).href;EL.preload='auto';EL.load()}}catch(e){}})();
 /* ambience: deep drones synthesised in each song's key (Yaş Aldım F minor, Benimledir B♭ minor, Kendimi Gördüm B minor, Duyduğun Gibi G minor), looped.
    The opening one is fetched first, so it starts the moment the listener presses Başla!; the others follow right after. */
 const AMBF={yas:'a/ambiyans.wav',benim:'a/amb_benim.wav',kendimi:'a/amb_kendimi.wav',duydugun:'a/amb_duydugun.wav'},AMBB={};
@@ -518,7 +532,36 @@ addEventListener('hashchange',route);route();
 /* the ambience is fetched first, before anything heavy, and Başla! only appears once it is ready, so it can never start late */
 const showGo=()=>$('wake').classList.add('ready');
 const gate=setTimeout(showGo,10000);
-ambLoad(DEEP>=0?TR[DEEP].id:'yas').then(()=>{clearTimeout(gate);showGo();const v=$('wakev');if(cur==='wake'){v.preload='auto';v.src='img/wake.mp4'}(async()=>{for(const id of ['yas','benim','kendimi','duydugun']){await idle();await ambLoad(id).catch(()=>{})}})()}).catch(()=>{showGo();const v=$('wakev');v.src='img/wake.mp4'});
+ambLoad((TR[HASH[location.hash.slice(1)]]||TR[0]).id).then(()=>{clearTimeout(gate);showGo();const v=$('wakev');if(cur==='wake'){v.preload='auto';v.src='img/wake.mp4'}(async()=>{for(const id of ['yas','benim','kendimi','duydugun']){await idle();await ambLoad(id).catch(()=>{})}})()}).catch(()=>{showGo();const v=$('wakev');v.src='img/wake.mp4'});
+/* loading screen: whichever page a QR opens, it stays up until that page's song (first 20 s), ambience, pictures and type are in, so nothing waits after it.
+   Then the other songs' first 20 s and ambiences follow in the background, so whichever song the listener jumps to starts at once */
+function opening(T){const u=pickSrc(T);if(u.startsWith('blob:'))return Promise.resolve();const n=u===T.hi&&T.hb?Math.ceil(T.hb/T.dur*12):420000;
+ return fetch(u,{headers:{Range:'bytes=0-'+n}}).then(async r=>{if(!r.body)return r.arrayBuffer();const rd=r.body.getReader();while(!(await rd.read()).done);}).catch(()=>{})}
+(()=>{const L=$('ld'),t=L.querySelector('.t'),bar=L.querySelector('i');const W='Sen De Orda Olmalıydın';
+ t.innerHTML='<div>'+W.split(' ').map(w=>'<span class="w">'+[...w].map(c=>'<span>'+c+'</span>').join('')+'</span>').join(' ')+'</div>';
+ const SP=[...t.querySelectorAll('.w span')],T0=performance.now()/1000+.35,TY=1.6;let DIS=0;
+ // the lyric-video rules, frame by frame: keys typed across 1.6 s; on leaving, each letter reddens, blurs and fades in a scattered order over 1.2 s
+ const draw=()=>{const now=performance.now()/1000,n=SP.length;
+  for(let i=0;i<n;i++){const age=now-(T0+TY*i/n),el=SP[i];if(age<0){el.style.opacity=0;continue}
+   const f=Math.min(1,age/.45);let op=1,bl=(1-f)*3,gg=90+(192-90)*f,bb=80+(190-80)*f;
+   if(DIS){const u=Math.min(1,(now-DIS)/1.2),k=(i*7919%97)/97,z=Math.min(1,Math.max(0,(u-k*.6)/.4));op=1-z;bl=z*6;gg=192-140*z;bb=190-150*z}
+   el.style.opacity=op;el.style.filter=bl>.05?`blur(${bl.toFixed(2)}px)`:'none';el.style.color=`rgb(${f>=1&&!DIS?252:255},${gg|0},${bb|0})`}
+  if(!DIS||now-DIS<1.3)requestAnimationFrame(draw)};requestAnimationFrame(draw);
+ const h=HASH[location.hash.slice(1)],tid=TR[h!==undefined?h:0].id;let done=0;const jobs=[];const tick=()=>{done++;bar.style.width=Math.round(done/jobs.length*100)+'%'};
+ const add=p=>{jobs.push(p.then(tick,tick))};
+ add(document.fonts?document.fonts.ready:Promise.resolve());
+ const IMG={yas:'yas.jpg',benim:'benim.jpg',kendimi:'kendimi.jpg',duydugun:'duydugun.jpg'};
+ for(const f of ['cover.jpg',IMG[tid],'eyes.webp','sig.webp']){const im=new Image();im.src='img/'+f;add(im.decode?im.decode().catch(()=>{}):Promise.resolve())}
+ add(ambLoad(tid).catch(()=>{}).then(()=>songs()).then(S=>opening(S[tid])).catch(()=>{}));
+ const t0=performance.now();
+ Promise.race([Promise.all(jobs),new Promise(r=>setTimeout(r,12000))]).then(()=>{
+  LDdone=true;const fast=performance.now()-t0<300;bar.style.width='100%';
+  // a fast line skips the show; otherwise the title is allowed to finish typing, then burns away like a lyric line and the page shows through
+  if(fast){L.classList.add('out','gone');setTimeout(()=>L.remove(),1300)}
+  else{const left=Math.max(.3,T0+TY+.45-performance.now()/1000);
+   setTimeout(()=>{L.classList.add('out');DIS=performance.now()/1000;setTimeout(()=>L.classList.add('gone'),900);setTimeout(()=>L.remove(),2200)},left*1000)}
+  // after the page opens: the other songs, nearest first, each its ambience and first 20 s, while the network is free
+  songs().then(async S=>{const i0=TR.findIndex(x=>x.id===tid);for(let k=1;k<TR.length;k++){const T=TR[(i0+k)%TR.length];await idle();await ambLoad(T.id).catch(()=>{});new Image().src='img/'+IMG[T.id];await idle();await opening(S[T.id])}}).catch(()=>{})})})();
 songs().then(m=>{TR.forEach((x,i)=>{const s=document.querySelectorAll('#tl small')[i];if(s)s.textContent=fmt(m[x.id].dur)})}).catch(()=>{});
 }</script>
 </body></html>
