@@ -363,7 +363,11 @@ function hiBytes(S){return 0}
 const RAW={};
 // a fresh address (?v=) so no browser can hand back a part-file cached by an earlier version; progress is reported while it downloads
 const PROG={};
-function rawGet(id){if(!RAW[id])RAW[id]=songs().then(S=>fetch(S[id].lo+'?v=wa1',{cache:'no-store'})).then(async r=>{if(!r.ok)throw new Error('indirme '+r.status);
+// on the GitHub site the audio comes from jsDelivr's CDN (much faster in Turkey than github.io), pinned to a commit so it never changes under us;
+// if the CDN fails, the same file is fetched from the site itself
+const CDN=/github\.io$/.test(location.hostname)?'https://cdn.jsdelivr.net/gh/dafroimusic/sendeordaolmaliydin@a983e384e84a6e4aa9e6d626cd5a5a1f97d6da69/':'';
+function aget(u,o){return CDN?fetch(CDN+u,o).then(r=>{if(!r.ok)throw 0;return r}).catch(()=>fetch(u,o)):fetch(u,o)}
+function rawGet(id){if(!RAW[id])RAW[id]=songs().then(S=>aget(S[id].lo,{cache:'no-store'})).then(async r=>{if(!r.ok)throw new Error('indirme '+r.status);
   const len=+r.headers.get('content-length')||0;if(!r.body||!len)return r.arrayBuffer();
   const rd=r.body.getReader(),u=new Uint8Array(len);let n=0;for(;;){const {done,value}=await rd.read();if(done)break;if(n+value.length>u.length)return (await fetch(r.url)).arrayBuffer();u.set(value,n);n+=value.length;PROG[id]=n/len}
   if(n<len)throw new Error('eksik indirme');return u.buffer}).catch(e=>{delete RAW[id];throw e});return RAW[id]}
@@ -404,7 +408,7 @@ function idle(){return new Promise(r=>{const ch=()=>{if(LDdone&&!player.loading)
 const AMBF={yas:'a/ambiyans.mp3',benim:'a/amb_benim.mp3',kendimi:'a/amb_kendimi.mp3',duydugun:'a/amb_duydugun.mp3'},AMBB={},AMB_PAD=.5,AMB_LEN=56;
 let ambSrc=null,ambGain=null,ambLP=null,ambKey=null,openingDone=false;
 // WAV only: Safari can hang decoding FLAC, and a hung decode blocks every decode after it, the songs included
-function ambLoad(id='yas'){const get=u=>{const t0=performance.now();return fetch(u).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(a=>{
+function ambLoad(id='yas'){const get=u=>{const t0=performance.now();return aget(u).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(a=>{
   return decode(a)})};
  if(!AMBB[id])AMBB[id]=get(AMBF[id]).catch(e=>{delete AMBB[id];throw e});return AMBB[id]}
 /* which drone belongs where: the opening one (Yaş Aldım's F minor) under prologue and cover until a song first plays; each song's own key on its own page */
