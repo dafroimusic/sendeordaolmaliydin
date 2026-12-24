@@ -376,17 +376,26 @@ const EL=new Audio();EL.preload='auto';let ELsrc=null;
  addEventListener('pointerdown',un,true);addEventListener('touchend',un,true)}
 // back from the lock screen: full volume again (a fade cut short by the lock would stay low) and the ambience woken up
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(player.on&&player.el)EL.volume=1;if(AC&&AC.state!=='running')AC.resume().catch(()=>{})});
-function hiOK(S){return !NET.slow&&S.hi&&(S.hi.endsWith('.wav')||EL.canPlayType('audio/flac'))}
-function pickSrc(S){if(BLOB[S.hi])return BLOB[S.hi];return hiOK(S)?S.hi:S.lo}
+// Apple devices (every iPhone browser is Safari underneath, plus Safari on a Mac): Apple's own lossless format (ALAC), which Safari streams far better than FLAC
+const APPLE=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(/Safari\//.test(navigator.userAgent)&&!/Chrome|Chromium|Android|Edg\//.test(navigator.userAgent));
+function hiSrc(S){return APPLE&&S.ios&&EL.canPlayType('audio/mp4; codecs="alac"')!==''?S.ios:S.hi}
+function hiBytes(S){return hiSrc(S)===S.ios?S.ib:S.hb}
+// a file this browser cannot play after all: carry on from the same second with the next format down (ALAC → FLAC → AAC), never silence
+EL.addEventListener('error',()=>elFallback());
+function elFallback(){const S=player.S;if(!S||!player.el||EL.src.startsWith('blob:'))return;const t=player.on?EL.currentTime:player.off;
+ let nx=null;if(S.ios&&EL.src.endsWith(S.ios)){S.ios=null;nx=hiOK(S)?S.hi:S.lo}else if(S.hi&&EL.src.endsWith(S.hi)){NET.slow=true;nx=S.lo}
+ if(nx){EL.src=new URL(nx,location.href).href;EL.load();if(player.on||player.ready)player.start(t)}return !!nx}
+function hiOK(S){const h=hiSrc(S);return !NET.slow&&!!h&&(h===S.ios||h.endsWith('.wav')||EL.canPlayType('audio/flac')!=='')}
+function pickSrc(S){const h=hiSrc(S);if(BLOB[h])return BLOB[h];return hiOK(S)?h:S.lo}
 // while a song plays, the next ones download whole in the background (only once the playing one is fully in), so they start at once
 const BLOB={};let bgRun=0;
 async function bgFetch(from){const me=++bgRun;try{const S=await songs();
  const want=[1,2,3].map(i=>TR[(from+i)%TR.length]).filter(Boolean).map(t=>S[t.id]).filter(x=>x.hi&&x!==player.S);
- for(const T of want){if(me!==bgRun)return;if(BLOB[T.hi]||!hiOK(T))continue;
+ for(const T of want){if(me!==bgRun)return;if(!hiOK(T))continue;
   await new Promise(r=>{const ch=()=>{const b=EL.buffered,d=player.dur();if(me!==bgRun)return r();
    if(!player.on||(b.length&&b.end(b.length-1)>=d-.5))r();else setTimeout(ch,1000)};ch()});
   if(me!==bgRun)return;// into the browser's own cache, not memory: whole songs held in memory can make a phone drop the page
-  try{const r=await fetch(T.hi);if(!r.ok||!r.body)continue;const rd=r.body.getReader();while(!(await rd.read()).done){if(me!==bgRun){rd.cancel();return}}}catch(e){}
+  try{const r=await fetch(hiSrc(T));if(!r.ok||!r.body)continue;const rd=r.body.getReader();while(!(await rd.read()).done){if(me!==bgRun){rd.cancel();return}}}catch(e){}
   // keep memory low on phones: only the playing song and the two after it stay downloaded
   const keep=new Set([player.S&&player.S.hi,...want.slice(0,2).map(x=>x.hi)]);
   for(const k of Object.keys(BLOB))if(!keep.has(k)&&EL.src!==BLOB[k]){URL.revokeObjectURL(BLOB[k]);delete BLOB[k]}}}catch(e){}}
@@ -403,7 +412,7 @@ const player={el:false,ahead:()=>99,gen:0,on:false,id:null,S:null,off:0,t0:0,src
   if(this.el){gn.disconnect();EL.volume=fade>0?0:1;
    if(fade>0){const t0=performance.now(),ramp=()=>{if(g!==this.gen)return;const x=Math.min(1,(performance.now()-t0)/1000/fade);EL.volume=Math.sin(x*Math.PI/2);if(x<1)requestAnimationFrame(ramp)};requestAnimationFrame(ramp)}
    if(at>0&&EL.readyState<1)await new Promise(r=>{EL.addEventListener('loadedmetadata',r,{once:true});setTimeout(r,8000)});if(g!==this.gen)return;
-   try{EL.currentTime=at}catch(e){}EL.muted=false;try{await EL.play()}catch(e){if(g===this.gen)$('vmsg').textContent='Oynatmak için ▶ simgesine dokun.';return}
+   try{EL.currentTime=at}catch(e){}EL.muted=false;try{await EL.play()}catch(e){if(e&&e.name==='NotSupportedError'&&g===this.gen&&elFallback())return;if(g===this.gen)$('vmsg').textContent='Oynatmak için ▶ simgesine dokun.';return}
    if(g!==this.gen){EL.pause();return}this.on=true;ppIcon();
    this.ahead=()=>{const b=EL.buffered;for(let i=0;i<b.length;i++)if(b.start(i)<=EL.currentTime+.1&&b.end(i)>=EL.currentTime)return b.end(i)-EL.currentTime;return 0};
    this.tick=setInterval(()=>{if(g!==this.gen)return;
@@ -449,7 +458,8 @@ const player={el:false,ahead:()=>99,gen:0,on:false,id:null,S:null,off:0,t0:0,src
 // as soon as the site opens, the first seconds of all four songs are fetched, so any song starts instantly
 // the playing song always comes first: anything else is fetched only while it has 20 s or more queued
 let LDdone=false;   // set when the loading screen has what it needs
-function idle(){return new Promise(r=>{const ch=()=>{if(!LDdone){setTimeout(ch,200);return}if(!player.loading&&(!player.on||player.ahead()>20))r();else setTimeout(ch,400)};ch()})}
+function idle(){return new Promise(r=>{const ch=()=>{if(!LDdone){setTimeout(ch,200);return}const full=()=>{const b=EL.buffered,d=player.dur();return player.el?b.length>0&&b.end(b.length-1)>=d-.5:player.ahead()>20};
+  if(!player.loading&&(!player.on||full()))r();else setTimeout(ch,400)};ch()})}
 // the song this page opens on starts buffering right away, so ▶ plays at once
 (async()=>{try{await idle();const S=await songs(),h=HASH[location.hash.slice(1)],T=S[TR[h!==undefined?h:0].id];
   if(!EL.src||EL.src.startsWith('blob:')){EL.src=new URL(pickSrc(T),location.href).href;EL.preload='auto';EL.load()}}catch(e){}})();
@@ -461,8 +471,8 @@ let ambSrc=null,ambGain=null,ambLP=null,ambKey=null,openingDone=false;
 function ambLoad(id='yas'){const get=u=>{const t0=performance.now();return fetch(u).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(a=>{
   // the ambience download doubles as a speed test: a line too slow for lossless streaming gets the light copy from the start
   const dt=(performance.now()-t0)/1000,v=a.byteLength/dt;if(dt>.05&&a.byteLength>3e5){NET.bps=NET.bps?NET.bps*.6+v*.4:v;
-   songs().then(S=>{const need=Math.max(...Object.values(S).map(x=>(x.hb||0)/x.dur));if(NET.bps<need*1.5&&!player.on){NET.slow=true;
-    if(EL.src&&!EL.src.startsWith('blob:')&&!EL.src.includes('/s/all.')){const T=Object.values(S).find(x=>EL.src.endsWith(x.hi));if(T&&T.lo){EL.src=new URL(T.lo,location.href).href;EL.load()}}}}).catch(()=>{})}
+   songs().then(S=>{const need=Math.max(...Object.values(S).map(x=>(hiBytes(x)||0)/x.dur));if(NET.bps<need*1.5&&!player.on){NET.slow=true;
+    if(EL.src&&!EL.src.startsWith('blob:')&&!EL.src.includes('/s/all.')){const T=Object.values(S).find(x=>EL.src.endsWith(hiSrc(x)));if(T&&T.lo){EL.src=new URL(T.lo,location.href).href;EL.load()}}}}).catch(()=>{})}
   return ctx().decodeAudioData(a)})};
  if(!AMBB[id])AMBB[id]=(FLAC_OK?get(AMBF[id].replace('.wav','.flac')).catch(()=>get(AMBF[id])):get(AMBF[id])).catch(e=>{delete AMBB[id];throw e});return AMBB[id]}
 /* which drone belongs where: the opening one (Yaş Aldım's F minor) under prologue and cover until a song first plays; each song's own key on its own page */
@@ -538,7 +548,7 @@ const gate=setTimeout(showGo,10000);
 ambLoad((TR[HASH[location.hash.slice(1)]]||TR[0]).id).then(()=>{clearTimeout(gate);showGo();const v=$('wakev');if(cur==='wake'){v.preload='auto';v.src='img/wake.mp4'}(async()=>{for(const id of ['yas','benim','kendimi','duydugun']){await idle();await ambLoad(id).catch(()=>{})}})()}).catch(()=>{showGo();const v=$('wakev');v.src='img/wake.mp4'});
 /* loading screen: whichever page a QR opens, it stays up until that page's song (first 20 s), ambience, pictures and type are in, so nothing waits after it.
    Then the other songs' first 20 s and ambiences follow in the background, so whichever song the listener jumps to starts at once */
-function opening(T){const u=pickSrc(T);if(u.startsWith('blob:'))return Promise.resolve();const n=u===T.hi&&T.hb?Math.ceil(T.hb/T.dur*12):420000;
+function opening(T){const u=pickSrc(T);if(u.startsWith('blob:'))return Promise.resolve();const n=u===hiSrc(T)&&hiBytes(T)?Math.ceil(hiBytes(T)/T.dur*12):420000;
  return fetch(u,{headers:{Range:'bytes=0-'+n}}).then(async r=>{if(!r.body)return r.arrayBuffer();const rd=r.body.getReader();while(!(await rd.read()).done);}).catch(()=>{})}
 (()=>{const L=$('ld'),t=L.querySelector('.t'),bar=L.querySelector('i');const W='Sen De Orda Olmalıydın';
  t.innerHTML='<div>'+W.split(' ').map(w=>'<span class="w">'+[...w].map(c=>'<span>'+c+'</span>').join('')+'</span>').join(' ')+'</div>';
