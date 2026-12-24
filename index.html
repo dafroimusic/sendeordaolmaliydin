@@ -345,7 +345,7 @@ function partBuf(id,k){const key=id+':'+k;if(PART[key])return PART[key];
   return get(sg.w)})().catch(e=>{delete PART[key];throw e});
  return PART[key]}
 // warm a song: its first two parts ready to play at once
-async function getBuf(id){const S=(await songs())[id];await partBuf(id,0);partBuf(id,1).catch(()=>{});return true}
+async function getBuf(id){return true}   // songs stream through the <audio> element now: nothing to fetch ahead
 function dropOthers(keep){for(const key in PART)if(!keep.includes(key.split(':')[0]))delete PART[key]}
 // slow-line player: one AAC 256k file per song, streamed by the browser, routed through the same Web Audio output
 const EL=new Audio();EL.preload='auto';let ELsrc=null;
@@ -354,8 +354,21 @@ const EL=new Audio();EL.preload='auto';let ELsrc=null;
  d.setUint32(24,8000,true);d.setUint32(28,16000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,n*2,true);
  const SIL=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
  // iOS lets a page play an <audio> element later only if it was started once during a tap
- const un=()=>{if(!EL.src){EL.src=SIL;EL.play().then(()=>EL.pause()).catch(()=>{})}removeEventListener('pointerdown',un,true);removeEventListener('touchend',un,true)};
+ const un=()=>{if(!EL.src)EL.src=SIL;if(EL.paused){EL.muted=true;EL.play().then(()=>{if(!player.on){EL.pause();try{EL.currentTime=0}catch(e){}}EL.muted=false}).catch(()=>{EL.muted=false})}removeEventListener('pointerdown',un,true);removeEventListener('touchend',un,true)};
  addEventListener('pointerdown',un,true);addEventListener('touchend',un,true)}
+function hiOK(S){return !NET.slow&&S.hi&&(S.hi.endsWith('.wav')||EL.canPlayType('audio/flac'))}
+function pickSrc(S){if(BLOB[S.hi])return BLOB[S.hi];return hiOK(S)?S.hi:S.lo}
+// while a song plays, the next ones download whole in the background (only once the playing one is fully in), so they start at once
+const BLOB={};let bgRun=0;
+async function bgFetch(from){const me=++bgRun;try{const S=await songs();
+ const want=[1,2,3].map(i=>TR[(from+i)%TR.length]).filter(Boolean).map(t=>S[t.id]).filter(x=>x.hi&&x!==player.S);
+ for(const T of want){if(me!==bgRun)return;if(BLOB[T.hi]||!hiOK(T))continue;
+  await new Promise(r=>{const ch=()=>{const b=EL.buffered,d=player.dur();if(me!==bgRun)return r();
+   if(!player.on||(b.length&&b.end(b.length-1)>=d-.5))r();else setTimeout(ch,1000)};ch()});
+  if(me!==bgRun)return;try{const r=await fetch(T.hi);if(!r.ok)continue;const bl=await r.blob();BLOB[T.hi]=URL.createObjectURL(bl)}catch(e){}
+  // keep memory low on phones: only the playing song and the two after it stay downloaded
+  const keep=new Set([player.S&&player.S.hi,...want.slice(0,2).map(x=>x.hi)]);
+  for(const k of Object.keys(BLOB))if(!keep.has(k)&&EL.src!==BLOB[k]){URL.revokeObjectURL(BLOB[k]);delete BLOB[k]}}}catch(e){}}
 const player={el:false,ahead:()=>99,gen:0,on:false,id:null,S:null,off:0,t0:0,srcs:[],gain:null,ready:false,starts:[],tick:null,stall:false,
  now(){return this.on?Math.min(this.dur(),this.el?EL.currentTime:AC.currentTime-this.t0):this.off},
  dur(){return this.S?this.S.dur:0},
@@ -366,12 +379,15 @@ const player={el:false,ahead:()=>99,gen:0,on:false,id:null,S:null,off:0,t0:0,src
   const ac=AC,gn=ac.createGain();gn.connect(ac.destination);this.gain=gn;
   if(fade>0){const c=new Float32Array(64).map((_,i)=>Math.sin(i/63*Math.PI/2));gn.gain.setValueCurveAtTime(c,ac.currentTime,fade)}
   if(this.el){if(!ELsrc)ELsrc=ac.createMediaElementSource(EL);ELsrc.connect(gn);
+   if(at>0&&EL.readyState<1)await new Promise(r=>{EL.addEventListener('loadedmetadata',r,{once:true});setTimeout(r,8000)});if(g!==this.gen)return;
    try{EL.currentTime=at}catch(e){}try{await EL.play()}catch(e){if(g===this.gen)$('vmsg').textContent='Oynatmak için ▶ simgesine dokun.';return}
    if(g!==this.gen){EL.pause();return}this.on=true;ppIcon();
    this.ahead=()=>{const b=EL.buffered;for(let i=0;i<b.length;i++)if(b.start(i)<=EL.currentTime+.1&&b.end(i)>=EL.currentTime)return b.end(i)-EL.currentTime;return 0};
    this.tick=setInterval(()=>{if(g!==this.gen)return;
     if(EL.ended||EL.currentTime>=this.dur()-.05){this.halt();this.on=false;this.off=this.dur();ppIcon();ended();return}
-    $('vmsg').textContent=EL.readyState<3&&!EL.paused?'…':($('vmsg').textContent==='…'?'':$('vmsg').textContent)},250);return}
+    const w=EL.readyState<3&&!EL.paused;this.wt=w?(this.wt||0)+1:0;
+    if(this.wt>6&&!NET.slow&&this.S.lo&&!EL.src.endsWith(this.S.lo)){NET.slow=true;const t=EL.currentTime;this.wt=0;EL.src=new URL(this.S.lo,location.href).href;this.start(t);return}
+    $('vmsg').textContent=w?'…':($('vmsg').textContent==='…'?'':$('vmsg').textContent)},250);return}
   let k=this.part(at);const b0=await partBuf(this.id,k);if(g!==this.gen)return;
   const T=ac.currentTime+.06;this.t0=T-at;this.on=true;this.stall=false;ppIcon();
   const sched=(b,kk)=>{const s=ac.createBufferSource();s.buffer=b;s.connect(gn);const ps=this.starts[kk],when=this.t0+ps;
@@ -397,32 +413,33 @@ const player={el:false,ahead:()=>99,gen:0,on:false,id:null,S:null,off:0,t0:0,src
  async load_(T,g){
   const ac=ctx();try{await ac.resume()}catch(e){}
   try{const S=(await songs())[T.id];this.lines=S.lines;this.S=S;this.id=T.id;
-   this.starts=[];{let o=0;for(const sg of S.seg){this.starts.push(o/S.sr);o+=sg.n}}
+   this.starts=[];{let o=0;for(const sg of S.seg||[]){this.starts.push(o/S.sr);o+=sg.n}}
    const slow=setTimeout(()=>{if(g===this.gen)$('vmsg').textContent='Yükleniyor…'},350);   // only shown if the first 4 s take long
-   // lossless when the line keeps up; on a line too slow for it, the AAC 256k copy streams at once instead of making anyone wait
-   const need=S.seg.reduce((a,x)=>a+x.b,0)/S.dur;let lo=NET.slow;
-   if(!lo){const p0=partBuf(T.id,0);const ok=await Promise.race([p0.then(()=>1,()=>0),new Promise(r=>setTimeout(()=>r(-1),1500))]);
-    if(ok!==1||(NET.bps&&NET.bps/need<1.35)){lo=true;NET.slow=true}}
-   if(g!==this.gen)return;this.el=!!(lo&&S.lo);
-   if(this.el){const u=new URL(S.lo,location.href).href;if(EL.src!==u){EL.src=u;EL.load()}}else await partBuf(T.id,0);
+   // one lossless file per song, streamed by the browser's own player: it plays while it downloads, never gaps, keeps going with the screen off
+   this.el=true;const ps=pickSrc(S),u=ps.startsWith('blob:')?ps:new URL(ps,location.href).href;if(EL.src!==u){EL.src=u;EL.load()}
    clearTimeout(slow);
    if(g!==this.gen)return;$('vmsg').textContent='';const xf=!!ambSrc;ambStop(track===0?6:4);const fi=this.fadeIn||0;this.fadeIn=0;this.ready=true;
    setTimeout(()=>{if(g===this.gen&&AC.state!=='running')$('vmsg').textContent='Ses kapalı görünüyor: ekrana bir kez dokun. Telefondaysan sessiz modu kapat.'},1500);
    const nx=TR[track+1];dropOthers([T.id,(nx||{}).id]);this.start(0,xf?(track===0?4.5:3):fi);
-   if(nx)idle().then(()=>getBuf(nx.id)).catch(()=>{})}
+   bgFetch(track)}
   catch(e){if(g===this.gen)$('vmsg').textContent='Şarkı yüklenemedi. Sayfayı yenileyip tekrar dene.'}}};
 // as soon as the site opens, the first seconds of all four songs are fetched, so any song starts instantly
 // the playing song always comes first: anything else is fetched only while it has 20 s or more queued
 function idle(){return new Promise(r=>{const ch=()=>{if(!player.loading&&(!player.on||player.ahead()>20))r();else setTimeout(ch,400)};ch()})}
-setTimeout(async()=>{try{const S=await songs(),ids=Object.keys(S),h=HASH[location.hash.slice(1)];
-  const order=h!==undefined?[TR[h].id,...ids.filter(x=>x!==TR[h].id)]:ids;
-  for(const id of order){await idle();await partBuf(id,0).catch(()=>{})}}catch(e){}},300);
+// the song this page opens on starts buffering right away, so ▶ plays at once
+setTimeout(async()=>{try{const S=await songs(),h=HASH[location.hash.slice(1)],T=S[TR[h!==undefined?h:0].id];
+  if(!EL.src||EL.src.startsWith('blob:')){EL.src=new URL(pickSrc(T),location.href).href;EL.preload='auto';EL.load()}}catch(e){}},300);
 /* ambience: deep drones synthesised in each song's key (Yaş Aldım F minor, Benimledir B♭ minor, Kendimi Gördüm B minor, Duyduğun Gibi G minor), looped.
    The opening one is fetched first, so it starts the moment the listener presses Başla!; the others follow right after. */
 const AMBF={yas:'a/ambiyans.wav',benim:'a/amb_benim.wav',kendimi:'a/amb_kendimi.wav',duydugun:'a/amb_duydugun.wav'},AMBB={};
 let ambSrc=null,ambGain=null,ambLP=null,ambKey=null,openingDone=false;
 // lossless FLAC (half the size of the WAV, bit-identical); the WAV only if this browser cannot decode FLAC
-function ambLoad(id='yas'){const get=u=>fetch(u).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(a=>ctx().decodeAudioData(a));
+function ambLoad(id='yas'){const get=u=>{const t0=performance.now();return fetch(u).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(a=>{
+  // the ambience download doubles as a speed test: a line too slow for lossless streaming gets the light copy from the start
+  const dt=(performance.now()-t0)/1000,v=a.byteLength/dt;if(dt>.05&&a.byteLength>3e5){NET.bps=NET.bps?NET.bps*.6+v*.4:v;
+   songs().then(S=>{const need=Math.max(...Object.values(S).map(x=>(x.hb||0)/x.dur));if(NET.bps<need*1.5&&!player.on){NET.slow=true;
+    if(EL.src&&!EL.src.startsWith('blob:')&&!EL.src.includes('/s/all.')){const T=Object.values(S).find(x=>EL.src.endsWith(x.hi));if(T&&T.lo){EL.src=new URL(T.lo,location.href).href;EL.load()}}}}).catch(()=>{})}
+  return ctx().decodeAudioData(a)})};
  if(!AMBB[id])AMBB[id]=(FLAC_OK?get(AMBF[id].replace('.wav','.flac')).catch(()=>get(AMBF[id])):get(AMBF[id])).catch(e=>{delete AMBB[id];throw e});return AMBB[id]}
 /* which drone belongs where: the opening one (Yaş Aldım's F minor) under prologue and cover until a song first plays; each song's own key on its own page */
 function ambWant(k){if(k==='pro'||k==='cover')return openingDone?null:'yas';if(/^t\d$/.test(k))return TR[+k[1]].id;return null}
