@@ -346,7 +346,7 @@ $('listen').onclick=async()=>{const b=$('listen');if(b.classList.contains('going
 /* ---------- player: the master WAVs, sample for sample, through Web Audio; lyrics typed live from the video timings ---------- */
 let AC=null,SONGS=null;const cache={},loading={};
 const fmt=s=>{s=Math.max(0,s|0);return (s/60|0)+':'+String(s%60).padStart(2,'0')};
-async function songs(){if(!SONGS)SONGS=await(await fetch('songs.json')).json();return SONGS}
+async function songs(){if(!SONGS)SONGS=await(await fetch('songs.json?v=old2',{cache:'no-store'})).json();return SONGS}
 function ctx(){if(!AC){try{AC=new AudioContext({sampleRate:44100})}catch(e){AC=new AudioContext()}}return AC}
 async function getBuf(id,onp){if(cache[id])return cache[id];if(loading[id])return loading[id];
  loading[id]=(async()=>{const S=(await songs())[id],ac=ctx();let got=0;const bufs=[];
