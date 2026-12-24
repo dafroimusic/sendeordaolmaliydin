@@ -324,8 +324,8 @@ function listen(){typing++;cur='play';$('play').classList.remove('end');cv.style
 /* Dinle: while the button burns away the ambience fades out; only then the song page opens and the song rises in over 1 s */
 $('listen').onclick=async()=>{const b=$('listen');if(b.classList.contains('going'))return;
  if(!ambSrc){openingDone=true;player.fadeIn=1;listen();return}
- const tok=++typing;openingDone=true;b.classList.add('going');ambStop(3);getBuf(TR[track].id).catch(()=>{});
- await sleep(3000);b.classList.remove('going');if(tok!==typing)return;player.fadeIn=1;listen()};
+ // no waiting: the song starts at the tap and the ambience melts away underneath it
+ openingDone=true;player.fadeIn=1;listen()};
 
 /* ---------- player: the master WAVs, sample for sample, through Web Audio; lyrics typed live from the video timings ---------- */
 let AC=null,SONGS=null;const cache={},loading={};
