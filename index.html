@@ -323,9 +323,11 @@ async function chapter(tok){const T=TR[track];
 function listen(started){typing++;cur='play';$('play').classList.remove('end');cv.style.opacity='0';swap('play');mark('t'+track);if(!started)player.load(TR[track])}
 /* Dinle: while the button burns away the ambience fades out; only then the song page opens and the song rises in over 1 s */
 $('listen').onclick=async()=>{const b=$('listen');if(b.classList.contains('going'))return;
- // the button burns away for its 3 s as before, but the song does not wait for it: it starts at the tap; the song page opens when the burn ends
- const tok=++typing;openingDone=true;b.classList.add('going');player.fadeIn=1;player.load(TR[track]);
- await sleep(3000);b.classList.remove('going');if(tok!==typing)return;listen(true)};
+ if(!ambSrc){openingDone=true;player.fadeIn=1;listen();return}
+ // the 3 s burn is put to use: while the button burns and the ambience fades out, the song buffers, so it starts the moment its page opens
+ const tok=++typing;openingDone=true;b.classList.add('going');ambStop(3);
+ songs().then(S=>{const T=S[TR[track].id],ps=pickSrc(T),u=ps.startsWith('blob:')?ps:new URL(ps,location.href).href;if(EL.src!==u){EL.src=u}EL.preload='auto';EL.load()}).catch(()=>{});
+ await sleep(3000);b.classList.remove('going');if(tok!==typing)return;player.fadeIn=1;listen()};
 
 /* ---------- player: the master WAVs, sample for sample, through Web Audio; lyrics typed live from the video timings ---------- */
 let AC=null,SONGS=null;const cache={},loading={};
