@@ -336,54 +336,146 @@ async function chapter(tok){const T=TR[track];
  swap('card');mark('t'+track);
  await sleep(900);const el=await type($('cardq'),T.q,52,tok);if(!el)return;
  }
-function listen(){typing++;cur='play';$('play').classList.remove('end');cv.style.opacity='0';swap('play');mark('t'+track);player.load(TR[track])}
+function listen(started){typing++;cur='play';$('play').classList.remove('end');cv.style.opacity='0';swap('play');mark('t'+track);if(!started)player.load(TR[track])}
 /* Dinle: while the button burns away the ambience fades out; only then the song page opens and the song rises in over 1 s */
 $('listen').onclick=async()=>{const b=$('listen');if(b.classList.contains('going'))return;
  if(!ambSrc){openingDone=true;player.fadeIn=1;listen();return}
- const tok=++typing;openingDone=true;b.classList.add('going');ambStop(3);getBuf(TR[track].id).catch(()=>{});
+ // the 3 s burn is put to use: while the button burns and the ambience fades out, the song buffers, so it starts the moment its page opens
+ const tok=++typing;openingDone=true;b.classList.add('going');ambStop(3);
+ songs().then(S=>{const T=S[TR[track].id],ps=pickSrc(T),u=ps.startsWith('blob:')?ps:new URL(ps,location.href).href;if(EL.src!==u){EL.src=u}EL.preload='auto';EL.load()}).catch(()=>{});
  await sleep(3000);b.classList.remove('going');if(tok!==typing)return;player.fadeIn=1;listen()};
 
 /* ---------- player: the master WAVs, sample for sample, through Web Audio; lyrics typed live from the video timings ---------- */
 let AC=null,SONGS=null;const cache={},loading={};
 const fmt=s=>{s=Math.max(0,s|0);return (s/60|0)+':'+String(s%60).padStart(2,'0')};
-async function songs(){if(!SONGS)SONGS=await(await fetch('songs.json?v=old2',{cache:'no-store'})).json();return SONGS}
+async function songs(){if(!SONGS)SONGS=await(await fetch('songs.json?v=aac1',{cache:'no-store'})).json();return SONGS}
 function ctx(){if(!AC){try{AC=new AudioContext({sampleRate:44100})}catch(e){AC=new AudioContext()}}return AC}
-async function getBuf(id,onp){if(cache[id])return cache[id];if(loading[id])return loading[id];
- loading[id]=(async()=>{const S=(await songs())[id],ac=ctx();let got=0;const bufs=[];
-  for(const p of S.parts){const r=await fetch(p);if(!r.ok)throw new Error('fetch');
-   const rd=r.body.getReader(),len=+r.headers.get('content-length')||0,ch=[];let n=0;
-   for(;;){const {done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;onp&&onp((got+n)/(S.parts.length*26e6))}
-   got+=n;const u=new Uint8Array(n);let o=0;for(const c of ch){u.set(c,o);o+=c.length}
-   bufs.push(await ac.decodeAudioData(u.buffer))}
-  const tot=bufs.reduce((a,b)=>a+b.length,0),out=ac.createBuffer(2,tot,bufs[0].sampleRate);
-  for(let c=0;c<2;c++){let o=0;for(const b of bufs){out.getChannelData(c).set(b.getChannelData(Math.min(c,b.numberOfChannels-1)),o);o+=b.length}}
-  return cache[id]=out})();
- try{return await loading[id]}finally{delete loading[id]}}
-const player={gen:0,src:null,buf:null,off:0,t0:0,on:false,
- now(){return this.on?AC.currentTime-this.t0:this.off},
- dur(){return this.buf?this.buf.duration:0},
- start(at,fade=0){if(!this.buf)return;this.halt();const s=AC.createBufferSource();s.buffer=this.buf;
-  if(fade>0){const gn=AC.createGain(),c=new Float32Array(64).map((_,i)=>Math.sin(i/63*Math.PI/2));gn.gain.setValueCurveAtTime(c,AC.currentTime,fade);s.connect(gn).connect(AC.destination)}else s.connect(AC.destination);
-  const g=this.gen;s.onended=()=>{if(g===this.gen&&this.on&&this.now()>=this.dur()-.05){this.on=false;this.off=this.dur();ppIcon();ended()}};
-  at=Math.min(Math.max(0,at),this.dur());this.t0=AC.currentTime-at;s.start(0,at);this.src=s;this.on=true;ppIcon()},
- halt(){if(this.src){this.src.onended=null;try{this.src.stop()}catch(e){}this.src.disconnect();this.src=null}},
- pause(){if(!this.on)return;this.off=this.now();this.halt();this.on=false;ppIcon()},
- toggle(){if(!this.buf)return;AC.resume();this.on?this.pause():this.start(this.off>=this.dur()-.05?0:this.off)},
- seek(t){if(!this.buf)return;if(this.on)this.start(t);else this.off=Math.min(Math.max(0,t),this.dur())},
- stop(){this.gen++;this.pause();this.buf=null;this.off=0;$('ly').innerHTML=''},
- async load(T){this.stop();const g=this.gen;$('vt').textContent=T.t;
+/* streaming, lossless: each song is cut into small FLAC parts (4 s, 8 s, then 20 s; a WAV copy of each part if FLAC
+   will not decode). Playback starts as soon as the first part is in, and every next part is scheduled sample-exactly
+   right after the one before, so there is no gap and no waiting. */
+let FLAC_OK=true;const PART={},NET={bps:0};   // NET.bps: measured download speed (bytes/s), smoothed
+function partBuf(id,k){const key=id+':'+k;if(PART[key])return PART[key];
+ PART[key]=(async()=>{const S=(await songs())[id],sg=S.seg[k],ac=ctx();
+  const get=async u=>{const t0=performance.now(),r=await fetch(u);if(!r.ok)throw new Error('fetch');const ab=await r.arrayBuffer();
+   const dt=(performance.now()-t0)/1000;if(dt>.05&&ab.byteLength>2e5){const v=ab.byteLength/dt;NET.bps=NET.bps?NET.bps*.6+v*.4:v}
+   return ac.decodeAudioData(ab)};
+  if(FLAC_OK){try{return await get(sg.f)}catch(e){FLAC_OK=false}}
+  return get(sg.w)})().catch(e=>{delete PART[key];throw e});
+ return PART[key]}
+// warm a song: its first two parts ready to play at once
+async function getBuf(id){return true}   // songs stream through the <audio> element now: nothing to fetch ahead
+function dropOthers(keep){for(const key in PART)if(!keep.includes(key.split(':')[0]))delete PART[key]}
+// slow-line player: one AAC 256k file per song, streamed by the browser, routed through the same Web Audio output
+const EL=new Audio();EL.preload='auto';let ELsrc=null;
+{const n=800,b=new ArrayBuffer(44+n*2),d=new DataView(b),w=(o,t)=>{for(let i=0;i<t.length;i++)d.setUint8(o+i,t.charCodeAt(i))};
+ w(0,'RIFF');d.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);
+ d.setUint32(24,8000,true);d.setUint32(28,16000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,n*2,true);
+ const SIL=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
+ // iOS lets a page play an <audio> element later only if it was started once during a tap
+ const un=()=>{if(player.on||player.loading||!EL.paused)return;if(!EL.src)EL.src=SIL;const p=EL.play();EL.pause();if(p&&p.catch)p.catch(()=>{});removeEventListener('pointerdown',un,true);removeEventListener('touchend',un,true)};
+ addEventListener('pointerdown',un,true);addEventListener('touchend',un,true)}
+// back from the lock screen: full volume again (a fade cut short by the lock would stay low) and the ambience woken up
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(player.on&&player.el)EL.volume=1;if(AC&&AC.state!=='running')AC.resume().catch(()=>{})});
+// Apple devices (every iPhone browser is Safari underneath, plus Safari on a Mac): Apple's own lossless format (ALAC), which Safari streams far better than FLAC
+const APPLE=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(/Safari\//.test(navigator.userAgent)&&!/Chrome|Chromium|Android|Edg\//.test(navigator.userAgent));
+function hiSrc(S){return APPLE&&S.ios&&EL.canPlayType('audio/mp4; codecs="alac"')!==''?S.ios:S.hi}
+function hiBytes(S){return hiSrc(S)===S.ios?S.ib:S.hb}
+// a file this browser cannot play after all: carry on from the same second with the next format down (ALAC → FLAC → AAC), never silence
+EL.addEventListener('error',()=>elFallback());
+function elFallback(){const S=player.S;if(!S||!player.el||EL.src.startsWith('blob:'))return;const t=player.on?EL.currentTime:player.off;
+ let nx=null;if(S.ios&&EL.src.endsWith(S.ios)){S.ios=null;nx=hiOK(S)?S.hi:S.lo}else if(S.hi&&EL.src.endsWith(S.hi)){NET.slow=true;nx=S.lo}
+ if(nx){EL.src=new URL(nx,location.href).href;EL.load();if(player.on||player.ready)player.start(t)}return !!nx}
+// every device streams the AAC 256k copy (Apple Music quality): small enough to start at once and never run dry, like Spotify
+function hiOK(S){return false}
+function pickSrc(S){const h=hiSrc(S);if(BLOB[h])return BLOB[h];return hiOK(S)?h:S.lo}
+// while a song plays, the next ones download whole in the background (only once the playing one is fully in), so they start at once
+const BLOB={};let bgRun=0;
+async function bgFetch(from){const me=++bgRun;try{const S=await songs();
+ const want=[1,2,3].map(i=>TR[(from+i)%TR.length]).filter(Boolean).map(t=>S[t.id]).filter(x=>x.hi&&x!==player.S);
+ for(const T of want){if(me!==bgRun)return;if(!hiOK(T))continue;
+  await new Promise(r=>{const ch=()=>{const b=EL.buffered,d=player.dur();if(me!==bgRun)return r();
+   if(!player.on||(b.length&&b.end(b.length-1)>=d-.5))r();else setTimeout(ch,1000)};ch()});
+  if(me!==bgRun)return;// into the browser's own cache, not memory: whole songs held in memory can make a phone drop the page
+  try{const r=await fetch(hiSrc(T));if(!r.ok||!r.body)continue;const rd=r.body.getReader();while(!(await rd.read()).done){if(me!==bgRun){rd.cancel();return}}}catch(e){}
+  // keep memory low on phones: only the playing song and the two after it stay downloaded
+  const keep=new Set([player.S&&player.S.hi,...want.slice(0,2).map(x=>x.hi)]);
+  for(const k of Object.keys(BLOB))if(!keep.has(k)&&EL.src!==BLOB[k]){URL.revokeObjectURL(BLOB[k]);delete BLOB[k]}}}catch(e){}}
+const player={el:false,ahead:()=>99,gen:0,on:false,id:null,S:null,off:0,t0:0,srcs:[],gain:null,ready:false,starts:[],tick:null,stall:false,
+ now(){return this.on?Math.min(this.dur(),this.el?EL.currentTime:AC.currentTime-this.t0):this.off},
+ dur(){return this.S?this.S.dur:0},
+ part(t){const st=this.starts;let k=0;while(k+1<st.length&&st[k+1]<=t+1e-6)k++;return k},
+ halt(){clearInterval(this.tick);this.tick=null;if(this.el){EL.pause();if(ELsrc)try{ELsrc.disconnect()}catch(e){}}for(const s of this.srcs){s.onended=null;try{s.stop()}catch(e){}s.disconnect()}this.srcs=[];
+  if(this.gain){try{this.gain.disconnect()}catch(e){}this.gain=null}},
+ async start(at,fade=0){if(!this.ready)return;this.halt();const g=++this.gen;at=Math.min(Math.max(0,at),this.dur());
+  const ac=AC,gn=ac.createGain();gn.connect(ac.destination);this.gain=gn;
+  if(fade>0){const c=new Float32Array(64).map((_,i)=>Math.sin(i/63*Math.PI/2));gn.gain.setValueCurveAtTime(c,ac.currentTime,fade)}
+  // the song plays straight from the phone's own player (no Web Audio in between: on iPhones that path crackles and can go silent after a reload)
+  if(this.el){gn.disconnect();EL.volume=fade>0?0:1;
+   if(fade>0){const t0=performance.now(),ramp=()=>{if(g!==this.gen)return;const x=Math.min(1,(performance.now()-t0)/1000/fade);EL.volume=Math.sin(x*Math.PI/2);if(x<1)requestAnimationFrame(ramp)};requestAnimationFrame(ramp)}
+   if(at>0&&EL.readyState<1)await new Promise(r=>{EL.addEventListener('loadedmetadata',r,{once:true});setTimeout(r,8000)});if(g!==this.gen)return;
+   try{EL.currentTime=at}catch(e){}EL.muted=false;try{await EL.play()}catch(e){if(e&&e.name==='NotSupportedError'&&g===this.gen&&elFallback())return;if(g===this.gen)$('vmsg').textContent='Oynatmak için ▶ simgesine dokun.';return}
+   if(g!==this.gen){EL.pause();return}this.on=true;ppIcon();
+   this.ahead=()=>{const b=EL.buffered;for(let i=0;i<b.length;i++)if(b.start(i)<=EL.currentTime+.1&&b.end(i)>=EL.currentTime)return b.end(i)-EL.currentTime;return 0};
+   this.tick=setInterval(()=>{if(g!==this.gen)return;
+    if(EL.ended||EL.currentTime>=this.dur()-.05){this.halt();this.on=false;this.off=this.dur();ppIcon();ended();return}
+    const w=EL.readyState<3&&!EL.paused;this.wt=w?(this.wt||0)+1:0;
+    if(this.wt>16&&EL.currentTime>1&&!NET.slow&&this.S.lo&&!EL.src.endsWith(this.S.lo)){NET.slow=true;const t=EL.currentTime;this.wt=0;EL.src=new URL(this.S.lo,location.href).href;this.start(t);return}
+    $('vmsg').textContent=w?'…':($('vmsg').textContent==='…'?'':$('vmsg').textContent)},250);return}
+  let k=this.part(at);const b0=await partBuf(this.id,k);if(g!==this.gen)return;
+  const T=ac.currentTime+.06;this.t0=T-at;this.on=true;this.stall=false;ppIcon();
+  const sched=(b,kk)=>{const s=ac.createBufferSource();s.buffer=b;s.connect(gn);const ps=this.starts[kk],when=this.t0+ps;
+   if(when>=ac.currentTime)s.start(when);else s.start(ac.currentTime,Math.min(b.duration,ac.currentTime-when));this.srcs.push(s);return ps+b.duration};
+  const o=at-this.starts[k];const s0=ac.createBufferSource();s0.buffer=b0;s0.connect(gn);s0.start(T,o);this.srcs.push(s0);
+  let schedTo=this.starts[k]+b0.duration,next=k+1;const n=this.S.seg.length;this.ahead=()=>schedTo-this.now();
+  // keep the next two parts fetched and queued ahead of the playhead
+  let busy=false;   // one pump at a time: overlapping pumps would queue a part twice or skip one
+  const pump=async()=>{if(g!==this.gen||busy)return;busy=true;try{await pump_()}finally{busy=false}};
+  const pump_=async()=>{if(g!==this.gen)return;const t=this.now();
+   if(t>=this.dur()-.03){this.halt();this.on=false;this.off=this.dur();ppIcon();ended();return}
+   for(let q=next;q<Math.min(n,next+2);q++)partBuf(this.id,q).catch(()=>{});
+   while(next<n&&schedTo-t<24){let b;try{b=await partBuf(this.id,next)}catch(e){break}if(g!==this.gen)return;schedTo=sched(b,next);next++}
+   // the network fell behind: hold the music quietly instead of running into silence, and carry on when the part is in
+   if(next<n&&schedTo-this.now()<.25&&!this.stall){this.stall=true;const t2=this.now();this.halt();this.on=false;this.off=t2;
+    $('vmsg').textContent='…';Promise.all([partBuf(this.id,next),next+1<n?partBuf(this.id,next+1):0]).then(()=>{if(g===this.gen){$('vmsg').textContent='';this.start(t2)}}).catch(()=>{})}};
+  this.tick=setInterval(pump,250);pump()},
+ pause(){if(!this.on)return;this.off=this.now();this.gen++;this.halt();this.on=false;ppIcon()},
+ toggle(){if(!this.ready)return;AC.resume();this.on?this.pause():this.start(this.off>=this.dur()-.05?0:this.off)},
+ seek(t){if(!this.ready)return;if(this.on)this.start(t);else this.off=Math.min(Math.max(0,t),this.dur())},
+ stop(){this.gen++;this.halt();this.el=false;this.on=false;this.ready=false;this.off=0;$('ly').innerHTML=''},
+ async load(T){this.stop();const g=this.gen;$('vt').textContent=T.t;this.loading=true;const L=this.lid=(this.lid||0)+1;try{await this.load_(T,g)}finally{if(L===this.lid)this.loading=false}},
+ async load_(T,g){
   const ac=ctx();try{await ac.resume()}catch(e){}
-  $('vmsg').textContent='Yükleniyor…';
-  try{const S=(await songs())[T.id];this.lines=S.lines;
-   const b=await getBuf(T.id,f=>{if(g===this.gen)$('vmsg').textContent='Yükleniyor… %'+Math.min(99,f*100|0)});
-   if(g!==this.gen)return;$('vmsg').textContent='';const xf=!!ambSrc;ambStop(track===0?6:4);const fi=this.fadeIn||0;this.fadeIn=0;this.buf=b;setTimeout(()=>{if(g===this.gen&&AC.state!=='running')$('vmsg').textContent='Ses kapalı görünüyor: ekrana bir kez dokun. Telefondaysan sessiz modu kapat.'},1500);const keep=[T.id,(TR[track+1]||{}).id];for(const k in cache)if(!keep.includes(k))delete cache[k];$('vmsg').textContent='';this.start(0,xf?(track===0?4.5:3):fi);
-   const nx=TR[track+1];if(nx)getBuf(nx.id).catch(()=>{})}
+  try{const S=(await songs())[T.id];this.lines=S.lines;this.S=S;this.id=T.id;
+   this.starts=[];{let o=0;for(const sg of S.seg||[]){this.starts.push(o/S.sr);o+=sg.n}}
+   const slow=setTimeout(()=>{if(g===this.gen)$('vmsg').textContent='Yükleniyor…'},350);   // only shown if the first 4 s take long
+   // one lossless file per song, streamed by the browser's own player: it plays while it downloads, never gaps, keeps going with the screen off
+   this.el=true;const ps=pickSrc(S),u=ps.startsWith('blob:')?ps:new URL(ps,location.href).href;if(EL.src!==u){EL.src=u;EL.load()}
+   clearTimeout(slow);
+   if(g!==this.gen)return;$('vmsg').textContent='';const xf=!!ambSrc;ambStop(track===0?6:4);const fi=this.fadeIn||0;this.fadeIn=0;this.ready=true;
+   setTimeout(()=>{if(g===this.gen&&AC.state!=='running')$('vmsg').textContent='Ses kapalı görünüyor: ekrana bir kez dokun. Telefondaysan sessiz modu kapat.'},1500);
+   const nx=TR[track+1];dropOthers([T.id,(nx||{}).id]);this.start(0,xf?(track===0?4.5:3):fi);
+   bgFetch(track)}
   catch(e){if(g===this.gen)$('vmsg').textContent='Şarkı yüklenemedi. Sayfayı yenileyip tekrar dene.'}}};
+// as soon as the site opens, the first seconds of all four songs are fetched, so any song starts instantly
+// the playing song always comes first: anything else is fetched only while it has 20 s or more queued
+let LDdone=false;   // set when the loading screen has what it needs
+function idle(){return new Promise(r=>{const ch=()=>{if(!LDdone){setTimeout(ch,200);return}const full=()=>{const b=EL.buffered,d=player.dur();return player.el?b.length>0&&b.end(b.length-1)>=d-.5:player.ahead()>20};
+  if(!player.loading&&(!player.on||full()))r();else setTimeout(ch,400)};ch()})}
+// the song this page opens on starts buffering right away, so ▶ plays at once
+(async()=>{try{await idle();const S=await songs(),h=HASH[location.hash.slice(1)],T=S[TR[h!==undefined?h:0].id];
+  if(!EL.src||EL.src.startsWith('blob:')){EL.src=new URL(pickSrc(T),location.href).href;EL.preload='auto';EL.load()}}catch(e){}})();
 /* ambience: deep drones synthesised in each song's key (Yaş Aldım F minor, Benimledir B♭ minor, Kendimi Gördüm B minor, Duyduğun Gibi G minor), looped.
    The opening one is fetched first, so it starts the moment the listener presses Başla!; the others follow right after. */
 const AMBF={yas:'a/ambiyans.wav',benim:'a/amb_benim.wav',kendimi:'a/amb_kendimi.wav',duydugun:'a/amb_duydugun.wav'},AMBB={};
 let ambSrc=null,ambGain=null,ambLP=null,ambKey=null,openingDone=false;
-function ambLoad(id='yas'){if(!AMBB[id])AMBB[id]=fetch(AMBF[id]).then(r=>r.arrayBuffer()).then(a=>ctx().decodeAudioData(a)).catch(e=>{delete AMBB[id];throw e});return AMBB[id]}
+// lossless FLAC (half the size of the WAV, bit-identical); the WAV only if this browser cannot decode FLAC
+function ambLoad(id='yas'){const get=u=>{const t0=performance.now();return fetch(u).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(a=>{
+  // the ambience download doubles as a speed test: a line too slow for lossless streaming gets the light copy from the start
+  const dt=(performance.now()-t0)/1000,v=a.byteLength/dt;if(dt>.05&&a.byteLength>3e5){NET.bps=NET.bps?NET.bps*.6+v*.4:v;
+   songs().then(S=>{const need=Math.max(...Object.values(S).map(x=>(hiBytes(x)||0)/x.dur));if(NET.bps<need*1.5&&!player.on){NET.slow=true;
+    if(EL.src&&!EL.src.startsWith('blob:')&&!EL.src.includes('/s/all.')){const T=Object.values(S).find(x=>EL.src.endsWith(hiSrc(x)));if(T&&T.lo){EL.src=new URL(T.lo,location.href).href;EL.load()}}}}).catch(()=>{})}
+  return ctx().decodeAudioData(a)})};
+ if(!AMBB[id])AMBB[id]=(FLAC_OK?get(AMBF[id].replace('.wav','.flac')).catch(()=>get(AMBF[id])):get(AMBF[id])).catch(e=>{delete AMBB[id];throw e});return AMBB[id]}
 /* which drone belongs where: the opening one (Yaş Aldım's F minor) under prologue and cover until a song first plays; each song's own key on its own page */
 function ambWant(k){if(k==='pro'||k==='cover')return openingDone?null:'yas';if(/^t\d$/.test(k))return TR[+k[1]].id;return null}
 async function ambStart(id){try{const b=await ambLoad(id);if(ambWant(cur)!==id||(ambSrc&&ambKey===id))return;if(ambSrc)ambStop(2.5);
@@ -400,7 +492,7 @@ function ppIcon(){$('ppi').innerHTML=!player.on?'<path d="M5 3l10 6-10 6z" fill=
 
 /* live lyric: same rules as the lyric videos — keys typed across start→typed_by, each fresh key red and blurred for .45 s, the line dissolves with red at the end */
 let shown=null,spans=[];
-function lyr(t){const L=player.lines;if(!L||!player.buf)return;
+function lyr(t){const L=player.lines;if(!L||!player.ready)return;
  const l=L.find(l=>t>=l.s-.02&&t<l.d+l.dl);const box=$('ly');
  if(l!==shown){shown=l;box.innerHTML='';spans=[];if(l){const words=l.x.split(' ');
    box.innerHTML='<div>'+words.map(w=>'<span class="w">'+[...w].map(c=>'<span>'+c.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</span>').join('')+'</span>').join(' ')+'</div>';
@@ -411,7 +503,7 @@ function lyr(t){const L=player.lines;if(!L||!player.buf)return;
   const f=Math.min(1,age/.45);let op=1,bl=(1-f)*3,gg=90+(192-90)*f,bb=80+(190-80)*f;
   if(t>l.d){const u=Math.min(1,(t-l.d)/l.dl),k=(i*7919%97)/97;const z=Math.min(1,Math.max(0,(u-k*.6)/.4));op=1-z;bl=z*6;gg=192-140*z;bb=190-150*z}
   el.style.opacity=op;el.style.filter=bl>.05?`blur(${bl.toFixed(2)}px)`:'none';el.style.color=`rgb(${f>=1&&t<=l.d?252:255},${gg|0},${bb|0})`}}
-function ui(){const d=player.dur()||1,t=player.now();$('pl').style.width=(t/d*100)+'%';$('bf').style.width=player.buf?'100%':'0';
+function ui(){const d=player.dur()||1,t=player.now();$('pl').style.width=(t/d*100)+'%';$('bf').style.width=player.ready?'100%':'0';
  $('tm').textContent=fmt(t)+' / '+fmt(player.dur());lyr(t)}
 (function loop(){if(cur==='play')ui();requestAnimationFrame(loop)})();
 $('pp').onclick=()=>player.toggle();
@@ -454,8 +546,11 @@ addEventListener('hashchange',route);route();
 /* the ambience is fetched first, before anything heavy, and Başla! only appears once it is ready, so it can never start late */
 const showGo=()=>$('wake').classList.add('ready');
 const gate=setTimeout(showGo,10000);
-ambLoad(DEEP>=0?TR[DEEP].id:'yas').then(()=>{clearTimeout(gate);showGo();const v=$('wakev');v.preload='auto';v.src='img/wake.mp4';['yas','benim','kendimi','duydugun'].forEach(id=>ambLoad(id).catch(()=>{}))}).catch(()=>{showGo();const v=$('wakev');v.src='img/wake.mp4'});
-/* loading screen: whichever page a QR opens, it stays up until the type, pictures and that page's ambience are in */
+ambLoad((TR[HASH[location.hash.slice(1)]]||TR[0]).id).then(()=>{clearTimeout(gate);showGo();const v=$('wakev');if(cur==='wake'){v.preload='auto';v.src='img/wake.mp4'}(async()=>{for(const id of ['yas','benim','kendimi','duydugun']){await idle();await ambLoad(id).catch(()=>{})}})()}).catch(()=>{showGo();const v=$('wakev');v.src='img/wake.mp4'});
+/* loading screen: whichever page a QR opens, it stays up until that page's song (first 20 s), ambience, pictures and type are in, so nothing waits after it.
+   Then the other songs' first 20 s and ambiences follow in the background, so whichever song the listener jumps to starts at once */
+function opening(T){const u=pickSrc(T);if(u.startsWith('blob:'))return Promise.resolve();const n=u===hiSrc(T)&&hiBytes(T)?Math.ceil(hiBytes(T)/T.dur*12):420000;
+ return fetch(u,{headers:{Range:'bytes=0-'+n}}).then(async r=>{if(!r.body)return r.arrayBuffer();const rd=r.body.getReader();while(!(await rd.read()).done);}).catch(()=>{})}
 (()=>{const L=$('ld'),t=L.querySelector('.t'),bar=L.querySelector('i');const W='Sen De Orda Olmalıydın';
  t.innerHTML='<div>'+W.split(' ').map(w=>'<span class="w">'+[...w].map(c=>'<span>'+c+'</span>').join('')+'</span>').join(' ')+'</div>';
  const SP=[...t.querySelectorAll('.w span')],T0=performance.now()/1000+.35,TY=1.6;let DIS=0;
@@ -471,15 +566,16 @@ ambLoad(DEEP>=0?TR[DEEP].id:'yas').then(()=>{clearTimeout(gate);showGo();const v
  add(document.fonts?document.fonts.ready:Promise.resolve());
  const IMG={yas:'yas.jpg',benim:'benim.jpg',kendimi:'kendimi.jpg',duydugun:'duydugun.jpg'};
  for(const f of ['cover.jpg',IMG[tid],'eyes.webp','sig.webp']){const im=new Image();im.src='img/'+f;add(im.decode?im.decode().catch(()=>{}):Promise.resolve())}
- add(ambLoad(tid).catch(()=>{}));
+ add(ambLoad(tid).catch(()=>{}).then(()=>songs()).then(S=>opening(S[tid])).catch(()=>{}));
  const t0=performance.now();
- Promise.race([Promise.all(jobs),new Promise(r=>setTimeout(r,12000))]).then(()=>{
-  const fast=performance.now()-t0<300;bar.style.transform='scaleX(1)';
+ Promise.race([Promise.all(jobs),new Promise(r=>setTimeout(r,6000))]).then(()=>{
+  LDdone=true;const fast=performance.now()-t0<300;bar.style.transform='scaleX(1)';
   // a fast line skips the show; otherwise the title is allowed to finish typing, then burns away like a lyric line and the page shows through
   if(fast){L.classList.add('out','gone');setTimeout(()=>L.remove(),1300)}
   else{const left=Math.max(.3,T0+TY+.45-performance.now()/1000);
    setTimeout(()=>{L.classList.add('out');DIS=performance.now()/1000;setTimeout(()=>L.classList.add('gone'),900);setTimeout(()=>L.remove(),2200)},left*1000)}
-})})();
+  // after the page opens: the other songs, nearest first, each its ambience and first 20 s, while the network is free
+  songs().then(async S=>{const i0=TR.findIndex(x=>x.id===tid);for(let k=1;k<TR.length;k++){const T=TR[(i0+k)%TR.length];await idle();await ambLoad(T.id).catch(()=>{});new Image().src='img/'+IMG[T.id];await idle();await opening(S[T.id])}}).catch(()=>{})})})();
 songs().then(m=>{TR.forEach((x,i)=>{const s=document.querySelectorAll('#tl small')[i];if(s)s.textContent=fmt(m[x.id].dur)})}).catch(()=>{});
 }</script>
 </body></html>
