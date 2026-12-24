@@ -400,7 +400,8 @@ function idle(){return new Promise(r=>{const ch=()=>{if(LDdone&&!player.loading)
   for(let k=1;k<TR.length;k++){await idle();await rawGet(TR[(i0+k)%TR.length].id).catch(()=>{})}}catch(e){}})();
 /* ambience: deep drones synthesised in each song's key (Yaş Aldım F minor, Benimledir B♭ minor, Kendimi Gördüm B minor, Duyduğun Gibi G minor), looped.
    The opening one is fetched first, so it starts the moment the listener presses Başla!; the others follow right after. */
-const AMBF={yas:'a/ambiyans.wav',benim:'a/amb_benim.wav',kendimi:'a/amb_kendimi.wav',duydugun:'a/amb_duydugun.wav'},AMBB={};
+// small MP3s (~230 KB each). Each file is the 56 s loop with 0.5 s of wrap-around on both sides, so it loops seamlessly whatever start delay the decoder adds
+const AMBF={yas:'a/ambiyans.mp3',benim:'a/amb_benim.mp3',kendimi:'a/amb_kendimi.mp3',duydugun:'a/amb_duydugun.mp3'},AMBB={},AMB_PAD=.5,AMB_LEN=56;
 let ambSrc=null,ambGain=null,ambLP=null,ambKey=null,openingDone=false;
 // WAV only: Safari can hang decoding FLAC, and a hung decode blocks every decode after it, the songs included
 function ambLoad(id='yas'){const get=u=>{const t0=performance.now();return fetch(u).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(a=>{
@@ -410,7 +411,7 @@ function ambLoad(id='yas'){const get=u=>{const t0=performance.now();return fetch
 function ambWant(k){if(k==='pro'||k==='cover')return openingDone?null:'yas';if(/^t\d$/.test(k))return TR[+k[1]].id;return null}
 async function ambStart(id){try{const b=await ambLoad(id);if(ambWant(cur)!==id||(ambSrc&&ambKey===id))return;if(ambSrc)ambStop(2.5);
  const ac=ctx(),g=ac.createGain(),lp=ac.createBiquadFilter(),s=ac.createBufferSource();lp.type='lowpass';lp.frequency.value=18000;lp.Q.value=.5;
- g.gain.setValueAtTime(0,ac.currentTime);g.gain.linearRampToValueAtTime(.9,ac.currentTime+1);s.buffer=b;s.loop=true;s.connect(lp).connect(g).connect(ac.destination);s.start();ambSrc=s;ambGain=g;ambLP=lp;ambKey=id}catch(e){}}
+ g.gain.setValueAtTime(0,ac.currentTime);g.gain.linearRampToValueAtTime(.9,ac.currentTime+1);s.buffer=b;s.loop=true;s.loopStart=AMB_PAD;s.loopEnd=AMB_PAD+AMB_LEN;s.connect(lp).connect(g).connect(ac.destination);s.start(0,AMB_PAD);ambSrc=s;ambGain=g;ambLP=lp;ambKey=id}catch(e){}}
 function ambFollow(k){if(MUTE)return;const w=ambWant(k);if(w===ambKey&&ambSrc)return;if(ambSrc)ambStop(2.5);if(w)ambStart(w)}
 function ambStop(fade=2.5){if(!ambSrc)return;const ac=AC,s=ambSrc,g=ambGain,lp=ambLP;ambSrc=null;ambKey=null;
  try{const n=ac.currentTime;const v=g.gain.value;g.gain.cancelScheduledValues(n);g.gain.setValueCurveAtTime(new Float32Array(64).map((_,i)=>v*Math.cos(i/63*Math.PI/2)),n,fade);
