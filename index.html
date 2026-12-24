@@ -361,8 +361,14 @@ function hiBytes(S){return 0}
 /* songs: one AAC 256k file each (Apple Music quality, 5–7 MB instead of the 45 MB WAV). Downloaded whole in the background, this page's song first,
    decoded in memory and played by Web Audio exactly as the original player did. While the prologue runs and a button burns, the song is already in. */
 const RAW={};
-function rawGet(id){if(!RAW[id])RAW[id]=songs().then(S=>fetch(S[id].lo)).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).catch(e=>{delete RAW[id];throw e});return RAW[id]}
-function decode(a){const ac=ctx();return new Promise((ok,no)=>{const p=ac.decodeAudioData(a.slice(0),ok,no);if(p&&p.then)p.then(ok,no)})}
+// a fresh address (?v=) so no browser can hand back a part-file cached by an earlier version; progress is reported while it downloads
+const PROG={};
+function rawGet(id){if(!RAW[id])RAW[id]=songs().then(S=>fetch(S[id].lo+'?v=wa1',{cache:'no-store'})).then(async r=>{if(!r.ok)throw new Error('indirme '+r.status);
+  const len=+r.headers.get('content-length')||0;if(!r.body||!len)return r.arrayBuffer();
+  const rd=r.body.getReader(),u=new Uint8Array(len);let n=0;for(;;){const {done,value}=await rd.read();if(done)break;if(n+value.length>u.length)return (await fetch(r.url)).arrayBuffer();u.set(value,n);n+=value.length;PROG[id]=n/len}
+  if(n<len)throw new Error('eksik indirme');return u.buffer}).catch(e=>{delete RAW[id];throw e});return RAW[id]}
+function decode(a){const ac=ctx();return new Promise((ok,no)=>{let done=false;const Y=b=>{if(!done){done=true;ok(b)}},N=e=>{if(!done){done=true;no(e||new Error('çözme'))}};
+  setTimeout(()=>N(new Error('çözme zaman aşımı')),20000);try{const p=ac.decodeAudioData(a.slice(0),Y,N);if(p&&p.then)p.then(Y,N)}catch(e){N(e)}})}
 async function getBuf(id){if(cache[id])return cache[id];if(loading[id])return loading[id];
  loading[id]=(async()=>cache[id]=await decode(await rawGet(id)))();
  try{return await loading[id]}finally{delete loading[id]}}
@@ -381,12 +387,12 @@ const player={gen:0,src:null,buf:null,off:0,t0:0,on:false,loading:false,
  stop(){this.gen++;this.pause();this.buf=null;this.off=0;$('ly').innerHTML=''},
  async load(T){this.stop();const g=this.gen;$('vt').textContent=T.t;
   const ac=ctx();try{await ac.resume()}catch(e){}
-  this.loading=true;const slow=setTimeout(()=>{if(g===this.gen)$('vmsg').textContent='Yükleniyor…'},350);   // shown only if the song is not in yet
+  this.loading=true;const prog=setInterval(()=>{if(g!==this.gen)return clearInterval(prog);const p=PROG[T.id];$('vmsg').textContent=p==null?'Yükleniyor…':p<1?'Yükleniyor… %'+(p*100|0):'Hazırlanıyor…'},300),slow=prog;   // shown only while the song is not in yet
   try{const S=(await songs())[T.id];this.lines=S.lines;
-   const b=await getBuf(T.id);clearTimeout(slow);this.loading=false;
+   const b=await getBuf(T.id);clearInterval(slow);this.loading=false;
    if(g!==this.gen)return;$('vmsg').textContent='';const xf=!!ambSrc;ambStop(track===0?6:4);const fi=this.fadeIn||0;this.fadeIn=0;this.buf=b;setTimeout(()=>{if(g===this.gen&&AC.state!=='running')$('vmsg').textContent='Ses kapalı görünüyor: ekrana bir kez dokun. Telefondaysan sessiz modu kapat.'},1500);const keep=[T.id,(TR[track+1]||{}).id];for(const k in cache)if(!keep.includes(k))delete cache[k];$('vmsg').textContent='';this.start(0,xf?(track===0?4.5:3):fi);
    const nx=TR[track+1];if(nx)getBuf(nx.id).catch(()=>{})}
-  catch(e){clearTimeout(slow);this.loading=false;if(g===this.gen)$('vmsg').textContent='Şarkı yüklenemedi. Sayfayı yenileyip tekrar dene.'}}};
+  catch(e){clearInterval(slow);this.loading=false;if(g===this.gen)$('vmsg').textContent='Şarkı yüklenemedi ('+((e&&e.message)||'?')+'). Sayfayı yenileyip tekrar dene.'}}};
 let LDdone=false;   // set when the loading screen has what it needs; nothing else downloads before that
 function idle(){return new Promise(r=>{const ch=()=>{if(LDdone&&!player.loading)r();else setTimeout(ch,200)};ch()})}
 // once the loading screen is done: this page's song is downloaded and decoded, then the other songs are downloaded, nearest first
@@ -396,10 +402,10 @@ function idle(){return new Promise(r=>{const ch=()=>{if(LDdone&&!player.loading)
    The opening one is fetched first, so it starts the moment the listener presses Başla!; the others follow right after. */
 const AMBF={yas:'a/ambiyans.wav',benim:'a/amb_benim.wav',kendimi:'a/amb_kendimi.wav',duydugun:'a/amb_duydugun.wav'},AMBB={};
 let ambSrc=null,ambGain=null,ambLP=null,ambKey=null,openingDone=false;
-// lossless FLAC (half the size of the WAV, bit-identical); the WAV only if this browser cannot decode FLAC
+// WAV only: Safari can hang decoding FLAC, and a hung decode blocks every decode after it, the songs included
 function ambLoad(id='yas'){const get=u=>{const t0=performance.now();return fetch(u).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(a=>{
-  return ctx().decodeAudioData(a)})};
- if(!AMBB[id])AMBB[id]=(FLAC_OK?get(AMBF[id].replace('.wav','.flac')).catch(()=>get(AMBF[id])):get(AMBF[id])).catch(e=>{delete AMBB[id];throw e});return AMBB[id]}
+  return decode(a)})};
+ if(!AMBB[id])AMBB[id]=get(AMBF[id]).catch(e=>{delete AMBB[id];throw e});return AMBB[id]}
 /* which drone belongs where: the opening one (Yaş Aldım's F minor) under prologue and cover until a song first plays; each song's own key on its own page */
 function ambWant(k){if(k==='pro'||k==='cover')return openingDone?null:'yas';if(/^t\d$/.test(k))return TR[+k[1]].id;return null}
 async function ambStart(id){try{const b=await ambLoad(id);if(ambWant(cur)!==id||(ambSrc&&ambKey===id))return;if(ambSrc)ambStop(2.5);
