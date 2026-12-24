@@ -320,12 +320,12 @@ async function chapter(tok){const T=TR[track];
  swap('card');mark('t'+track);
  await sleep(900);const el=await type($('cardq'),T.q,52,tok);if(!el)return;
  }
-function listen(){typing++;cur='play';$('play').classList.remove('end');cv.style.opacity='0';swap('play');mark('t'+track);player.load(TR[track])}
+function listen(started){typing++;cur='play';$('play').classList.remove('end');cv.style.opacity='0';swap('play');mark('t'+track);if(!started)player.load(TR[track])}
 /* Dinle: while the button burns away the ambience fades out; only then the song page opens and the song rises in over 1 s */
 $('listen').onclick=async()=>{const b=$('listen');if(b.classList.contains('going'))return;
- if(!ambSrc){openingDone=true;player.fadeIn=1;listen();return}
- // no waiting: the song starts at the tap and the ambience melts away underneath it
- openingDone=true;player.fadeIn=1;listen()};
+ // the button burns away for its 3 s as before, but the song does not wait for it: it starts at the tap; the song page opens when the burn ends
+ const tok=++typing;openingDone=true;b.classList.add('going');player.fadeIn=1;player.load(TR[track]);
+ await sleep(3000);b.classList.remove('going');if(tok!==typing)return;listen(true)};
 
 /* ---------- player: the master WAVs, sample for sample, through Web Audio; lyrics typed live from the video timings ---------- */
 let AC=null,SONGS=null;const cache={},loading={};
@@ -354,8 +354,10 @@ const EL=new Audio();EL.preload='auto';let ELsrc=null;
  d.setUint32(24,8000,true);d.setUint32(28,16000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,n*2,true);
  const SIL=URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
  // iOS lets a page play an <audio> element later only if it was started once during a tap
- const un=()=>{if(!EL.src)EL.src=SIL;if(EL.paused){EL.muted=true;EL.play().then(()=>{if(!player.on){EL.pause();try{EL.currentTime=0}catch(e){}}EL.muted=false}).catch(()=>{EL.muted=false})}removeEventListener('pointerdown',un,true);removeEventListener('touchend',un,true)};
+ const un=()=>{if(player.on||player.loading||!EL.paused)return;if(!EL.src)EL.src=SIL;const p=EL.play();EL.pause();if(p&&p.catch)p.catch(()=>{});removeEventListener('pointerdown',un,true);removeEventListener('touchend',un,true)};
  addEventListener('pointerdown',un,true);addEventListener('touchend',un,true)}
+// back from the lock screen: full volume again (a fade cut short by the lock would stay low) and the ambience woken up
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(player.on&&player.el)EL.volume=1;if(AC&&AC.state!=='running')AC.resume().catch(()=>{})});
 function hiOK(S){return !NET.slow&&S.hi&&(S.hi.endsWith('.wav')||EL.canPlayType('audio/flac'))}
 function pickSrc(S){if(BLOB[S.hi])return BLOB[S.hi];return hiOK(S)?S.hi:S.lo}
 // while a song plays, the next ones download whole in the background (only once the playing one is fully in), so they start at once
@@ -365,7 +367,8 @@ async function bgFetch(from){const me=++bgRun;try{const S=await songs();
  for(const T of want){if(me!==bgRun)return;if(BLOB[T.hi]||!hiOK(T))continue;
   await new Promise(r=>{const ch=()=>{const b=EL.buffered,d=player.dur();if(me!==bgRun)return r();
    if(!player.on||(b.length&&b.end(b.length-1)>=d-.5))r();else setTimeout(ch,1000)};ch()});
-  if(me!==bgRun)return;try{const r=await fetch(T.hi);if(!r.ok)continue;const bl=await r.blob();BLOB[T.hi]=URL.createObjectURL(bl)}catch(e){}
+  if(me!==bgRun)return;// into the browser's own cache, not memory: whole songs held in memory can make a phone drop the page
+  try{const r=await fetch(T.hi);if(!r.ok||!r.body)continue;const rd=r.body.getReader();while(!(await rd.read()).done){if(me!==bgRun){rd.cancel();return}}}catch(e){}
   // keep memory low on phones: only the playing song and the two after it stay downloaded
   const keep=new Set([player.S&&player.S.hi,...want.slice(0,2).map(x=>x.hi)]);
   for(const k of Object.keys(BLOB))if(!keep.has(k)&&EL.src!==BLOB[k]){URL.revokeObjectURL(BLOB[k]);delete BLOB[k]}}}catch(e){}}
@@ -378,15 +381,17 @@ const player={el:false,ahead:()=>99,gen:0,on:false,id:null,S:null,off:0,t0:0,src
  async start(at,fade=0){if(!this.ready)return;this.halt();const g=++this.gen;at=Math.min(Math.max(0,at),this.dur());
   const ac=AC,gn=ac.createGain();gn.connect(ac.destination);this.gain=gn;
   if(fade>0){const c=new Float32Array(64).map((_,i)=>Math.sin(i/63*Math.PI/2));gn.gain.setValueCurveAtTime(c,ac.currentTime,fade)}
-  if(this.el){if(!ELsrc)ELsrc=ac.createMediaElementSource(EL);ELsrc.connect(gn);
+  // the song plays straight from the phone's own player (no Web Audio in between: on iPhones that path crackles and can go silent after a reload)
+  if(this.el){gn.disconnect();EL.volume=fade>0?0:1;
+   if(fade>0){const t0=performance.now(),ramp=()=>{if(g!==this.gen)return;const x=Math.min(1,(performance.now()-t0)/1000/fade);EL.volume=Math.sin(x*Math.PI/2);if(x<1)requestAnimationFrame(ramp)};requestAnimationFrame(ramp)}
    if(at>0&&EL.readyState<1)await new Promise(r=>{EL.addEventListener('loadedmetadata',r,{once:true});setTimeout(r,8000)});if(g!==this.gen)return;
-   try{EL.currentTime=at}catch(e){}try{await EL.play()}catch(e){if(g===this.gen)$('vmsg').textContent='Oynatmak için ▶ simgesine dokun.';return}
+   try{EL.currentTime=at}catch(e){}EL.muted=false;try{await EL.play()}catch(e){if(g===this.gen)$('vmsg').textContent='Oynatmak için ▶ simgesine dokun.';return}
    if(g!==this.gen){EL.pause();return}this.on=true;ppIcon();
    this.ahead=()=>{const b=EL.buffered;for(let i=0;i<b.length;i++)if(b.start(i)<=EL.currentTime+.1&&b.end(i)>=EL.currentTime)return b.end(i)-EL.currentTime;return 0};
    this.tick=setInterval(()=>{if(g!==this.gen)return;
     if(EL.ended||EL.currentTime>=this.dur()-.05){this.halt();this.on=false;this.off=this.dur();ppIcon();ended();return}
     const w=EL.readyState<3&&!EL.paused;this.wt=w?(this.wt||0)+1:0;
-    if(this.wt>6&&!NET.slow&&this.S.lo&&!EL.src.endsWith(this.S.lo)){NET.slow=true;const t=EL.currentTime;this.wt=0;EL.src=new URL(this.S.lo,location.href).href;this.start(t);return}
+    if(this.wt>16&&EL.currentTime>1&&!NET.slow&&this.S.lo&&!EL.src.endsWith(this.S.lo)){NET.slow=true;const t=EL.currentTime;this.wt=0;EL.src=new URL(this.S.lo,location.href).href;this.start(t);return}
     $('vmsg').textContent=w?'…':($('vmsg').textContent==='…'?'':$('vmsg').textContent)},250);return}
   let k=this.part(at);const b0=await partBuf(this.id,k);if(g!==this.gen)return;
   const T=ac.currentTime+.06;this.t0=T-at;this.on=true;this.stall=false;ppIcon();
