@@ -365,7 +365,7 @@ const RAW={};
 const PROG={};
 // on the GitHub site the audio comes from jsDelivr's CDN (much faster in Turkey than github.io), pinned to a commit so it never changes under us;
 // if the CDN fails, the same file is fetched from the site itself
-const CDN=/github\.io$/.test(location.hostname)?'https://cdn.jsdelivr.net/gh/dafroimusic/sendeordaolmaliydin@a983e384e84a6e4aa9e6d626cd5a5a1f97d6da69/':'';
+const CDN=/github\.io$/.test(location.hostname)?'https://cdn.jsdelivr.net/gh/dafroimusic/sendeordaolmaliydin@bf4f7f71c36e8fd099a71d908d4804ddf1955fd1/':'';
 function aget(u,o){return CDN?fetch(CDN+u,o).then(r=>{if(!r.ok)throw 0;return r}).catch(()=>fetch(u,o)):fetch(u,o)}
 function rawGet(id){if(!RAW[id])RAW[id]=songs().then(S=>aget(S[id].lo,{cache:'no-store'})).then(async r=>{if(!r.ok)throw new Error('indirme '+r.status);
   const len=+r.headers.get('content-length')||0;if(!r.body||!len)return r.arrayBuffer();
@@ -376,32 +376,61 @@ function decode(a){const ac=ctx();return new Promise((ok,no)=>{let done=false;co
 async function getBuf(id){if(cache[id])return cache[id];if(loading[id])return loading[id];
  loading[id]=(async()=>cache[id]=await decode(await rawGet(id)))();
  try{return await loading[id]}finally{delete loading[id]}}
-const player={gen:0,src:null,buf:null,off:0,t0:0,on:false,loading:false,
- get ready(){return !!this.buf},
- now(){return this.on?AC.currentTime-this.t0:this.off},
- dur(){return this.buf?this.buf.duration:0},
- start(at,fade=0){if(!this.buf)return;this.halt();const s=AC.createBufferSource();s.buffer=this.buf;
-  if(fade>0){const gn=AC.createGain(),c=new Float32Array(64).map((_,i)=>Math.sin(i/63*Math.PI/2));gn.gain.setValueCurveAtTime(c,AC.currentTime,fade);s.connect(gn).connect(AC.destination)}else s.connect(AC.destination);
-  const g=this.gen;s.onended=()=>{if(g===this.gen&&this.on&&this.now()>=this.dur()-.05){this.on=false;this.off=this.dur();ppIcon();ended()}};
-  at=Math.min(Math.max(0,at),this.dur());this.t0=AC.currentTime-at;s.start(0,at);this.src=s;this.on=true;ppIcon()},
- halt(){if(this.src){this.src.onended=null;try{this.src.stop()}catch(e){}this.src.disconnect();this.src=null}},
- pause(){if(!this.on)return;this.off=this.now();this.halt();this.on=false;ppIcon()},
- toggle(){if(!this.buf)return;AC.resume();this.on?this.pause():this.start(this.off>=this.dur()-.05?0:this.off)},
- seek(t){if(!this.buf)return;if(this.on)this.start(t);else this.off=Math.min(Math.max(0,t),this.dur())},
- stop(){this.gen++;this.pause();this.buf=null;this.off=0;$('ly').innerHTML=''},
+/* intro: each song's first 15 s as plain PCM, so it plays without any decoding wait, even in Safari. ▶ starts from it at once while the whole
+   song is decoded; the hand-over to the whole song is aligned to the sample (found by correlation) and crossfaded over 30 ms, so it cannot be heard */
+const INTRO={};
+function introGet(id){if(!INTRO[id])INTRO[id]=songs().then(S=>aget(S[id].lo.replace(/all\.(\w+)$/,'intro.$1'),{})).then(r=>{if(!r.ok)throw new Error('intro '+r.status);return r.arrayBuffer()}).then(decode).catch(e=>{delete INTRO[id];throw e});return INTRO[id]}
+// how many samples the whole song's decoded audio is shifted against the intro (decoders add different start delays)
+// normalised correlation over 8192 samples around 8 s, so loudness can't pull the match to a wrong place
+function lagOf(I,F){const a=I.getChannelData(0),b=F.getChannelData(0),c=Math.floor(Math.min(8,I.duration-1)*I.sampleRate),W=8192,R=4096;
+ let e=0;for(let i=0;i<W;i++){const x=b[c-R+i];e+=x*x}let best=0,bv=-Infinity;
+ for(let L=-R;L<=R;L++){let v=0;for(let i=0;i<W;i++)v+=a[c+i]*b[c+i+L];const sc=v/Math.sqrt(e+1e-12);if(sc>bv){bv=sc;best=L}
+  const o=b[c+L],n=b[c+L+W];e+=n*n-o*o}return best}
+const player={gen:0,srcs:[],buf:null,intro:null,pending:null,lag:0,S:null,off:0,t0:0,on:false,wait:false,loading:false,master:null,
+ get ready(){return !!(this.buf||this.intro)},
+ now(){return this.on?Math.min(this.dur(),AC.currentTime-this.t0):this.off},
+ dur(){return this.buf?this.buf.duration-this.lag/this.buf.sampleRate:(this.S?this.S.dur:0)},
+ endWatch(s){const g=this.gen;s.onended=()=>{if(g===this.gen&&this.on&&this.now()>=this.dur()-.15){this.on=false;this.off=this.dur();ppIcon();ended()}}},
+ start(at,fade=0){this.halt();const ac=AC,g=this.gen;at=Math.min(Math.max(0,at),this.dur());
+  const m=ac.createGain();m.connect(ac.destination);this.master=m;
+  if(fade>0){const c=new Float32Array(64).map((_,i)=>Math.sin(i/63*Math.PI/2));m.gain.setValueCurveAtTime(c,ac.currentTime,fade)}
+  const T=ac.currentTime+.02;this.t0=T-at;
+  const play=(buf,off)=>{const s=ac.createBufferSource(),gg=ac.createGain();s.buffer=buf;s.connect(gg).connect(m);s.start(T,Math.max(0,off));const o={s,gg};this.srcs.push(o);return o};
+  if(this.buf){this.endWatch(play(this.buf,at+this.lag/this.buf.sampleRate).s)}
+  else if(this.intro&&at<this.intro.duration-.6){const I=play(this.intro,at);this.pending=I;
+   // intro ran out before the whole song was ready (very slow line): hold, and carry on the moment it is
+   I.s.onended=()=>{if(g!==this.gen||!this.on)return;const t=this.now();if(this.buf)this.start(t);else{this.halt();this.on=false;this.off=t;this.wait=true;$('vmsg').textContent='…';ppIcon()}}}
+  else{this.off=at;this.on=false;this.wait=true;$('vmsg').textContent='…';ppIcon();return}
+  this.on=true;this.wait=false;ppIcon()},
+ gotFull(b){this.lag=this.intro?lagOf(this.intro,b):0;this.buf=b;
+  if(this.wait){$('vmsg').textContent='';this.start(this.off);return}
+  const I=this.pending;if(!this.on||!I)return;
+  const sw=this.now()+.25;if(sw>this.intro.duration-.15)return;   // too close to the intro's end: its onended hands over instead
+  const when=this.t0+sw,s=AC.createBufferSource(),gg=AC.createGain();s.buffer=b;s.connect(gg).connect(this.master);
+  gg.gain.setValueAtTime(0,when);gg.gain.linearRampToValueAtTime(1,when+.03);s.start(when,sw+this.lag/b.sampleRate);this.srcs.push({s,gg});this.endWatch(s);
+  I.gg.gain.setValueAtTime(1,when);I.gg.gain.linearRampToValueAtTime(0,when+.03);I.s.onended=null;I.s.stop(when+.05);this.pending=null},
+ halt(){for(const {s} of this.srcs){s.onended=null;try{s.stop()}catch(e){}try{s.disconnect()}catch(e){}}this.srcs=[];this.pending=null;if(this.master){try{this.master.disconnect()}catch(e){}this.master=null}},
+ pause(){if(!this.on&&!this.wait)return;if(this.on)this.off=this.now();this.halt();this.on=false;this.wait=false;if($('vmsg').textContent==='…')$('vmsg').textContent='';ppIcon()},
+ toggle(){if(!this.ready)return;AC.resume();this.on||this.wait?this.pause():this.start(this.off>=this.dur()-.05?0:this.off)},
+ seek(t){if(!this.ready)return;if(this.on||this.wait)this.start(t);else this.off=Math.min(Math.max(0,t),this.dur())},
+ stop(){this.gen++;this.pause();this.buf=null;this.intro=null;this.lag=0;this.S=null;this.off=0;$('ly').innerHTML=''},
  async load(T){this.stop();const g=this.gen;$('vt').textContent=T.t;
   const ac=ctx();try{await ac.resume()}catch(e){}
-  this.loading=true;const prog=setInterval(()=>{if(g!==this.gen)return clearInterval(prog);const p=PROG[T.id];$('vmsg').textContent=p==null?'Yükleniyor…':p<1?'Yükleniyor… %'+(p*100|0):'Hazırlanıyor…'},300),slow=prog;   // shown only while the song is not in yet
-  try{const S=(await songs())[T.id];this.lines=S.lines;
-   const b=await getBuf(T.id);clearInterval(slow);this.loading=false;
-   if(g!==this.gen)return;$('vmsg').textContent='';const xf=!!ambSrc;ambStop(track===0?6:4);const fi=this.fadeIn||0;this.fadeIn=0;this.buf=b;setTimeout(()=>{if(g===this.gen&&AC.state!=='running')$('vmsg').textContent='Ses kapalı görünüyor: ekrana bir kez dokun. Telefondaysan sessiz modu kapat.'},1500);const keep=[T.id,(TR[track+1]||{}).id];for(const k in cache)if(!keep.includes(k))delete cache[k];$('vmsg').textContent='';this.start(0,xf?(track===0?4.5:3):fi);
-   const nx=TR[track+1];if(nx)getBuf(nx.id).catch(()=>{})}
+  this.loading=true;const prog=setInterval(()=>{if(g!==this.gen)return clearInterval(prog);const p=PROG[T.id];$('vmsg').textContent=p==null?'Yükleniyor…':p<1?'Yükleniyor… %'+(p*100|0):'Hazırlanıyor…'},300),slow=prog;   // shown only while nothing is ready yet
+  try{const S=(await songs())[T.id];this.lines=S.lines;this.S=S;
+   // whichever is ready first: the whole song (often already decoded in the background) or its 15 s intro
+   const ip=introGet(T.id),full=cache[T.id]?getBuf(T.id):ip.catch(()=>{}).then(()=>getBuf(T.id));let b=cache[T.id]||null;
+   if(!b){const r=await Promise.race([full.then(x=>({f:x})),ip.then(x=>({i:x}),()=>new Promise(()=>{}))]);if(r.f)b=r.f;else this.intro=r.i}
+   clearInterval(slow);this.loading=false;
+   if(g!==this.gen)return;$('vmsg').textContent='';const xf=!!ambSrc;ambStop(track===0?6:4);const fi=this.fadeIn||0;this.fadeIn=0;if(b)this.buf=b;setTimeout(()=>{if(g===this.gen&&AC.state!=='running')$('vmsg').textContent='Ses kapalı görünüyor: ekrana bir kez dokun. Telefondaysan sessiz modu kapat.'},1500);const keep=[T.id,(TR[track+1]||{}).id];for(const k in cache)if(!keep.includes(k))delete cache[k];$('vmsg').textContent='';this.start(0,xf?(track===0?4.5:3):fi);
+   if(!b)full.then(x=>{if(g===this.gen)this.gotFull(x)}).catch(e=>{if(g===this.gen)$('vmsg').textContent='Şarkı yüklenemedi ('+((e&&e.message)||'?')+'). Sayfayı yenileyip tekrar dene.'});
+   const nx=TR[track+1];if(nx)full.then(()=>introGet(nx.id)).catch(()=>{})}
   catch(e){clearInterval(slow);this.loading=false;if(g===this.gen)$('vmsg').textContent='Şarkı yüklenemedi ('+((e&&e.message)||'?')+'). Sayfayı yenileyip tekrar dene.'}}};
 let LDdone=false;   // set when the loading screen has what it needs; nothing else downloads before that
 function idle(){return new Promise(r=>{const ch=()=>{if(LDdone&&!player.loading)r();else setTimeout(ch,200)};ch()})}
 // once the loading screen is done: this page's song is downloaded and decoded, then the other songs are downloaded, nearest first
-(async()=>{try{await idle();const h=HASH[location.hash.slice(1)],i0=h!==undefined?h:0;await getBuf(TR[i0].id).catch(()=>{});
-  for(let k=1;k<TR.length;k++){await idle();await rawGet(TR[(i0+k)%TR.length].id).catch(()=>{})}}catch(e){}})();
+(async()=>{try{await idle();const h=HASH[location.hash.slice(1)],i0=h!==undefined?h:0;await introGet(TR[i0].id).catch(()=>{});await getBuf(TR[i0].id).catch(()=>{});
+  for(let k=1;k<TR.length;k++){await idle();const id=TR[(i0+k)%TR.length].id;await introGet(id).catch(()=>{});await idle();await rawGet(id).catch(()=>{})}}catch(e){}})();
 /* ambience: deep drones synthesised in each song's key (Yaş Aldım F minor, Benimledir B♭ minor, Kendimi Gördüm B minor, Duyduğun Gibi G minor), looped.
    The opening one is fetched first, so it starts the moment the listener presses Başla!; the others follow right after. */
 // small MP3s (~230 KB each). Each file is the 56 s loop with 0.5 s of wrap-around on both sides, so it loops seamlessly whatever start delay the decoder adds
