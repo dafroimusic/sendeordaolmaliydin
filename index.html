@@ -58,6 +58,18 @@ button{font:inherit;color:inherit}
 #ld.out .bar{opacity:0;transition:opacity .4s}
 @keyframes lburn{0%{opacity:1}20%{color:#fff;text-shadow:0 0 18px #ff3b30,0 0 50px #ff3b30}100%{color:#0000;text-shadow:0 0 60px #ff3b3000;letter-spacing:.5em;filter:blur(8px);opacity:0}}
 @keyframes key2{to{opacity:1}}
+/* platform links: three glowing rings in a row, under "Dinle" on the song page and centred above the progress bar in the player (the same element
+   moves between the two). Official icons go inside the rings once supplied; a ring opens its app only from the song's release day and once its link
+   is filled in below; until then it is dim and does nothing */
+#plat{display:none;flex-wrap:wrap;gap:8px 20px;align-items:flex-start;margin-top:24px}
+#plat.on{display:flex}
+#plat .d{width:100%;font-size:10px;letter-spacing:.18em;color:#fcc0be99;margin-bottom:2px}
+#plat a{display:flex;flex-direction:column;align-items:center;gap:6px;text-decoration:none;color:#fcc0be;font-size:9px;letter-spacing:.06em;-webkit-tap-highlight-color:transparent}
+#plat a i{width:40px;height:40px;border-radius:50%;border:1px solid #ff3b3077;background:#0a0302aa;box-shadow:0 0 10px #ff3b3044,inset 0 0 12px #ff3b3022;display:flex;align-items:center;justify-content:center;transition:box-shadow .3s,border-color .3s}
+#plat a i img{width:22px;height:22px}
+#plat a.live:hover i,#plat a.live:active i{border-color:#ff3b30;box-shadow:0 0 16px #ff3b30aa,inset 0 0 14px #ff3b3044}
+#plat a.off{opacity:.45;cursor:default}
+.dock #plat{justify-content:center;margin:0 0 16px;gap:6px 22px}.dock #plat .d{text-align:center}.dock #plat a i{width:34px;height:34px}.dock #plat a i img{width:19px;height:19px}
 #wake{background:#000}
 #wake .eyes{position:absolute;left:50%;top:38%;width:min(1000px,100vw);translate:-50% -50%}
 #wake .eyes img{display:block;width:100%;height:auto;animation:eyebreathe 6s ease-in-out infinite}
@@ -92,6 +104,7 @@ button{font:inherit;color:inherit}
 .start:focus-visible{outline:none}
 .start:focus-visible span{outline:1px dashed #ff8a8488;outline-offset:8px}
 </style>
+<nav id="plat" class="" aria-label="Platformlarda dinle"><span class="d"></span><a data-p="spotify" class="off" aria-label="Spotify'da dinle"><i></i>Spotify</a><a data-p="apple" class="off" aria-label="Apple Music'te dinle"><i></i>Apple Music</a><a data-p="ytm" class="off" aria-label="YouTube Music'te dinle"><i></i>YouTube Music</a></nav>
 <section class="scene on" id="wake" aria-label="Giriş">
   <div class="eyes" aria-hidden="true"><img src="img/eyes.webp" alt=""></div>
   <div class="c">
@@ -564,6 +577,19 @@ ambLoad((TR[HASH[location.hash.slice(1)]]||TR[0]).id).then(()=>{clearTimeout(gat
   else{const left=Math.max(.3,T0+TY+.45-performance.now()/1000);
    setTimeout(()=>{L.classList.add('out');DIS=performance.now()/1000;setTimeout(()=>L.classList.add('gone'),900);setTimeout(()=>L.remove(),2200)},left*1000)}
 })})();
+/* platform links per song: fill in each URL when the distributor gives it; a link opens only from the song's release day (Istanbul time) */
+const PLAT={yas:{date:'2027-01-08',spotify:'',apple:'',ytm:''},benim:{date:'2027-01-22',spotify:'',apple:'',ytm:''},
+ kendimi:{date:'2027-02-05',spotify:'',apple:'',ytm:''},duydugun:{date:'2027-02-05',spotify:'',apple:'',ytm:''}};
+(()=>{const P=$('plat');let last='';
+ P.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&!a.classList.contains('live'))e.preventDefault()});
+ const MO=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+ setInterval(()=>{const on=(cur==='play'||/^t\d$/.test(cur))&&track>=0&&TR[track];P.classList.toggle('on',!!on);if(!on)return;
+  // under "Dinle" on the song page, above the progress bar in the player
+  const home=cur==='play'?document.querySelector('#play .dock'):$('listen');if(cur==='play'){if(P.parentNode!==home)home.prepend(P)}else if(P.previousElementSibling!==home)home.after(P);
+  const id=TR[track].id,L=PLAT[id];if(!L)return;const out=new Date()>=new Date(L.date+'T00:00:00+03:00'),key=id+out;if(key===last)return;last=key;
+  for(const a of P.querySelectorAll('a')){const u=L[a.dataset.p],live=out&&!!u;a.classList.toggle('live',live);a.classList.toggle('off',!live);
+   if(live){a.href=u;a.target='_blank';a.rel='noopener'}else{a.removeAttribute('href');a.removeAttribute('target')}}
+  const [y,m,d]=L.date.split('-');P.querySelector('.d').textContent=out?'PLATFORMLARDA DİNLE':(+d)+' '+MO[m-1].toLocaleUpperCase('tr')+"'TA TÜM PLATFORMLARDA"},300)})();
 songs().then(m=>{TR.forEach((x,i)=>{const s=document.querySelectorAll('#tl small')[i];if(s)s.textContent=fmt(m[x.id].dur)})}).catch(()=>{});
 }</script>
 </body></html>
