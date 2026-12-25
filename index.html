@@ -58,18 +58,15 @@ button{font:inherit;color:inherit}
 #ld.out .bar{opacity:0;transition:opacity .4s}
 @keyframes lburn{0%{opacity:1}20%{color:#fff;text-shadow:0 0 18px #ff3b30,0 0 50px #ff3b30}100%{color:#0000;text-shadow:0 0 60px #ff3b3000;letter-spacing:.5em;filter:blur(8px);opacity:0}}
 @keyframes key2{to{opacity:1}}
-/* platform links: three glowing rings in a row, under "Dinle" on the song page and centred above the progress bar in the player (the same element
-   moves between the two). Official icons go inside the rings once supplied; a ring opens its app only from the song's release day and once its link
-   is filled in below; until then it is dim and does nothing */
-#plat{display:none;flex-wrap:wrap;gap:8px 20px;align-items:flex-start;margin-top:24px}
+/* platform links: typewriter text links, under "Dinle" on the song page and centred above the progress bar in the player (the same element moves
+   between the two). A link opens its app only from the song's release day and once its URL is filled in below; until then it is dim and does nothing */
+#plat{display:none;flex-wrap:wrap;gap:10px 18px;margin-top:22px;font-size:13px;letter-spacing:.08em}
 #plat.on{display:flex}
-#plat .d{width:100%;font-size:10px;letter-spacing:.18em;color:#fcc0be99;margin-bottom:2px}
-#plat a{display:flex;flex-direction:column;align-items:center;gap:6px;text-decoration:none;color:#fcc0be;font-size:9px;letter-spacing:.06em;-webkit-tap-highlight-color:transparent}
-#plat a i{width:40px;height:40px;border-radius:50%;border:1px solid #ff3b3077;background:#0a0302aa;box-shadow:0 0 10px #ff3b3044,inset 0 0 12px #ff3b3022;display:flex;align-items:center;justify-content:center;transition:box-shadow .3s,border-color .3s}
-#plat a i img{width:22px;height:22px}
-#plat a.live:hover i,#plat a.live:active i{border-color:#ff3b30;box-shadow:0 0 16px #ff3b30aa,inset 0 0 14px #ff3b3044}
-#plat a.off{opacity:.45;cursor:default}
-.dock #plat{justify-content:center;margin:0 0 16px;gap:6px 22px}.dock #plat .d{text-align:center}.dock #plat a i{width:34px;height:34px}.dock #plat a i img{width:19px;height:19px}
+#plat .d{width:100%;font-size:11px;letter-spacing:.18em;color:#fcc0be88;margin-bottom:-4px}
+#plat a{color:#fcc0be;text-decoration:none;border-bottom:1px solid #ff3b3055;padding-bottom:3px;text-shadow:0 0 10px #ff3b3088;transition:text-shadow .3s,border-color .3s;-webkit-tap-highlight-color:transparent}
+#plat a.live:hover,#plat a.live:active{text-shadow:0 0 12px #ff3b30,0 0 30px #ff3b3077;border-color:#ff3b30}
+#plat a.off{color:#fcc0be66;border-color:#ff3b3022;text-shadow:none;cursor:default}
+.dock #plat{justify-content:center;margin:0 0 14px;font-size:12px;gap:8px 16px}.dock #plat .d{text-align:center}
 #wake{background:#000}
 #wake .eyes{position:absolute;left:50%;top:38%;width:min(1000px,100vw);translate:-50% -50%}
 #wake .eyes img{display:block;width:100%;height:auto;animation:eyebreathe 6s ease-in-out infinite}
@@ -104,7 +101,7 @@ button{font:inherit;color:inherit}
 .start:focus-visible{outline:none}
 .start:focus-visible span{outline:1px dashed #ff8a8488;outline-offset:8px}
 </style>
-<nav id="plat" class="" aria-label="Platformlarda dinle"><span class="d"></span><a data-p="spotify" class="off" aria-label="Spotify'da dinle"><i></i>Spotify</a><a data-p="apple" class="off" aria-label="Apple Music'te dinle"><i></i>Apple Music</a><a data-p="ytm" class="off" aria-label="YouTube Music'te dinle"><i></i>YouTube Music</a></nav>
+<nav id="plat" class="" aria-label="Platformlarda dinle"><span class="d"></span><a data-p="spotify" class="off" aria-label="Spotify'da dinle">Spotify</a><a data-p="apple" class="off" aria-label="Apple Music'te dinle">Apple Music</a><a data-p="ytm" class="off" aria-label="YouTube Music'te dinle">YouTube Music</a></nav>
 <section class="scene on" id="wake" aria-label="Giriş">
   <div class="eyes" aria-hidden="true"><img src="img/eyes.webp" alt=""></div>
   <div class="c">
@@ -401,7 +398,15 @@ async function getBuf(id){if(cache[id])return cache[id];if(loading[id])return lo
 /* intro: each song's first 15 s as plain PCM, so it plays without any decoding wait, even in Safari. ▶ starts from it at once while the whole
    song is decoded; the hand-over to the whole song is aligned to the sample (found by correlation) and crossfaded over 30 ms, so it cannot be heard */
 const INTRO={};
-function introGet(id){if(!INTRO[id])INTRO[id]=songs().then(S=>aget(S[id].lo.replace(/all\.(\w+)$/,'intro.$1'),{})).then(r=>{if(!r.ok)throw new Error('intro '+r.status);return r.arrayBuffer()}).then(decode).catch(e=>{delete INTRO[id];throw e});return INTRO[id]}
+function wavOf(B){const n=B.length,ch=B.numberOfChannels,sr=B.sampleRate,buf=new ArrayBuffer(44+n*ch*2),v=new DataView(buf),w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
+ w(0,'RIFF');v.setUint32(4,36+n*ch*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,sr,true);v.setUint32(28,sr*ch*2,true);
+ v.setUint16(32,ch*2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*ch*2,true);const C=[...Array(ch)].map((_,k)=>B.getChannelData(k)),o=new Int16Array(buf,44);
+ for(let i=0,j=0;i<n;i++)for(let k=0;k<ch;k++){const x=Math.max(-1,Math.min(1,C[k][i]));o[j++]=x<0?x*32768:x*32767}return buf}
+function introGet(id){if(!INTRO[id])INTRO[id]=songs().then(async S=>{const u=S[id].lo.replace(/all\.(\w+)$/,'intro.$1'),pk=aurl(u)+'?pcm=1';
+  // a stored PCM copy decodes almost instantly, even in Safari
+  try{const h=await (await caches.open(CN)).match(pk);if(h)return await decode(await h.arrayBuffer())}catch(e){}
+  const r=await aget(u,{});if(!r.ok)throw new Error('intro '+r.status);const b=await decode(await r.arrayBuffer());
+  setTimeout(()=>{try{const wv=wavOf(b);caches.open(CN).then(c=>c.put(pk,new Response(wv,{headers:{'Content-Type':'audio/wav'}}))).catch(()=>{})}catch(e){}},1500);return b}).catch(e=>{delete INTRO[id];throw e});return INTRO[id]}
 /* each song comes in two files with nothing downloaded twice: the head (0–60 s, the intro above) and the rest (59 s to the end, so the two overlap
    by 1 s). Playback hands from head to rest at 59.5 s, inside the overlap, aligned to the sample by correlation and crossfaded over 30 ms */
 const RS=59,HAND=59.5,LAGS={};
@@ -553,9 +558,10 @@ ambLoad((TR[HASH[location.hash.slice(1)]]||TR[0]).id).then(()=>{clearTimeout(gat
  const W8={},GOT={};let TOT=1;const w=(k,n)=>{W8[k]=n;TOT+=n};const got=k=>{GOT[k]=1};
  const prog=()=>{let n=0;for(const k in W8)n+=GOT[k]?W8[k]:k.startsWith('full:')?(PROG[k.slice(5)]||0)*W8[k]:0;return Math.min(1,n/TOT)};
  const pc=L.querySelector('.pc');let shown=0;(function fill(){const p=prog();shown+=(p-shown)*.12;bar.style.transform='scaleX('+shown.toFixed(4)+')';pc.textContent='%'+Math.round(shown*100);if(!LDdone)requestAnimationFrame(fill)})();
+ let STORED=false;
  const jobs=[];const add=(k,n,p)=>{w(k,n);jobs.push(p.then(()=>got(k),()=>got(k)))};
  songs().then(async S=>{const u=[];for(const T of TR){u.push(S[T.id].rest,S[T.id].lo.replace(/all\.(\w+)$/,'intro.$1'),AMBF[T.id])}
-  if((await Promise.all(u.map(cacheHas))).every(Boolean)&&!L.classList.contains('out')){L.classList.add('out','gone');setTimeout(()=>L.remove(),1300)}}).catch(()=>{});
+  if((await Promise.all(u.map(cacheHas))).every(Boolean)&&!L.classList.contains('out')){STORED=true;t.style.visibility='hidden';L.querySelector('.ldb').style.visibility='hidden';L.querySelector('.pc').style.visibility='hidden'}}).catch(()=>{});
  add('fonts',2e4,document.fonts?document.fonts.ready:Promise.resolve());
  for(const f of ['cover.jpg','yas.jpg','benim.jpg','kendimi.jpg','duydugun.jpg','eyes.webp','sig.webp']){const im=new Image();im.src='img/'+f;add('img:'+f,2.5e5,im.decode?im.decode().catch(()=>{}):Promise.resolve())}
  for(const T of TR)add('amb:'+T.id,2.3e5,ambLoad(T.id).catch(()=>{}));
@@ -570,10 +576,13 @@ ambLoad((TR[HASH[location.hash.slice(1)]]||TR[0]).id).then(()=>{clearTimeout(gat
   let qi=0;const lane=async()=>{while(qi<Q.length){const [k,f]=Q[qi++];await f().catch(()=>{});got(k)}};
   await Promise.all([lane(),lane(),lane()])}).catch(()=>{}));
  const t0=performance.now();
- Promise.race([Promise.all(jobs),new Promise(r=>setTimeout(r,90000))]).then(()=>{
+ // everything stored from an earlier visit: lift as soon as every song's head is ready to play; the stored rest files are read in behind it
+ const introsReady=songs().then(S=>Promise.all(TR.map(T=>introGet(T.id).catch(()=>{}))));
+ const storedReady=new Promise(r=>{const ch=()=>{if(STORED)introsReady.then(r);else if(!LDdone)setTimeout(ch,50)};ch()});
+ Promise.race([Promise.all(jobs),storedReady,new Promise(r=>setTimeout(r,90000))]).then(()=>{
   LDdone=true;const fast=performance.now()-t0<300;shown=1;bar.style.transform='scaleX(1)';pc.textContent='%100';
   // a fast line skips the show; otherwise the title is allowed to finish typing, then burns away like a lyric line and the page shows through
-  if(fast){L.classList.add('out','gone');setTimeout(()=>L.remove(),1300)}
+  if(fast||STORED){L.classList.add('out','gone');setTimeout(()=>L.remove(),1300)}
   else{const left=Math.max(.3,T0+TY+.45-performance.now()/1000);
    setTimeout(()=>{L.classList.add('out');DIS=performance.now()/1000;setTimeout(()=>L.classList.add('gone'),900);setTimeout(()=>L.remove(),2200)},left*1000)}
 })})();
