@@ -46,7 +46,7 @@ button{font:inherit;color:inherit}
 #ld{position:fixed;inset:0;z-index:2147483000;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity 1.2s ease}
 /* the title is typed and dissolved exactly like the lyric videos: same glow, each fresh key red and blurred for .45 s, letters burn away in a scattered order */
 #ld .t{text-align:center;width:90vw;font-size:clamp(28px,6.4vw,62px);line-height:1.3;color:#fcc0be;text-shadow:0 0 12px #ff3b30,0 0 38px #ff3b3077}
-#ld .t span{display:inline-block;white-space:pre;opacity:0}#ld .t .w{display:inline-block;white-space:nowrap;opacity:1}
+#ld .t span{display:inline-block;white-space:pre;opacity:0}#ld .t .sub{font-size:.4em;margin-top:.9em;letter-spacing:.06em}#ld .t .w{display:inline-block;white-space:nowrap;opacity:1}
 /* progress: no track, one ember thread that grows out from the centre and fades at both ends, breathing slowly like the ambience */
 #ld .ldb{position:relative;width:min(230px,54vw);height:1.5px;margin-top:30px;opacity:0;animation:shade .8s .4s forwards}
 #ld .ldb i{position:absolute;inset:0;background:linear-gradient(90deg,#ff3b3000,#ff5446 22%,#ffd2cc 50%,#ff5446 78%,#ff3b3000);transform:scaleX(0);transform-origin:50% 50%;transition:transform .9s cubic-bezier(.3,0,.2,1);filter:drop-shadow(0 0 2px #ff6a5c) drop-shadow(0 0 7px #ff3b30) drop-shadow(0 0 18px #ff3b30aa);animation:ember 3.2s ease-in-out infinite}
@@ -365,14 +365,20 @@ const RAW={};
 const PROG={};
 // on the GitHub site the audio comes from jsDelivr's CDN (much faster in Turkey than github.io), pinned to a commit so it never changes under us;
 // if the CDN fails, the same file is fetched from the site itself
-const CDN=/github\.io$/.test(location.hostname)?'https://cdn.jsdelivr.net/gh/dafroimusic/sendeordaolmaliydin@bf4f7f71c36e8fd099a71d908d4804ddf1955fd1/':'';
-function aget(u,o){return CDN?fetch(CDN+u,o).then(r=>{if(!r.ok)throw 0;return r}).catch(()=>fetch(u,o)):fetch(u,o)}
-function rawGet(id){if(!RAW[id])RAW[id]=songs().then(S=>aget(S[id].lo,{cache:'no-store'})).then(async r=>{if(!r.ok)throw new Error('indirme '+r.status);
+const CDN=/github\.io$/.test(location.hostname)?'https://cdn.jsdelivr.net/gh/dafroimusic/sendeordaolmaliydin@02afecefea72609ee84dff3aaf130367fce594c5/':'';
+// every audio file is also kept in the browser's Cache Storage: on a later visit it is read from there at once, nothing is downloaded again
+const CN='sdoo-audio-v1';
+function aurl(u){return CDN?CDN+u:new URL(u,location.href).href}
+async function cacheHas(u){try{return !!(await (await caches.open(CN)).match(aurl(u)))}catch(e){return false}}
+async function aget(u,o){const full=aurl(u);let c=null;try{c=await caches.open(CN);const h=await c.match(full);if(h)return h}catch(e){c=null}
+ let r;try{r=await fetch(full,o);if(!r.ok)throw 0}catch(e){if(!CDN)throw e;r=await fetch(u,o)}
+ if(c&&r.status===200)c.put(full,r.clone()).catch(()=>{});return r}
+function rawGet(id){if(!RAW[id])RAW[id]=songs().then(S=>aget(S[id].lo,{})).then(async r=>{if(!r.ok)throw new Error('indirme '+r.status);
   const len=+r.headers.get('content-length')||0;if(!r.body||!len)return r.arrayBuffer();
   const rd=r.body.getReader(),u=new Uint8Array(len);let n=0;for(;;){const {done,value}=await rd.read();if(done)break;if(n+value.length>u.length)return (await fetch(r.url)).arrayBuffer();u.set(value,n);n+=value.length;PROG[id]=n/len}
   if(n<len)throw new Error('eksik indirme');return u.buffer}).catch(e=>{delete RAW[id];throw e});return RAW[id]}
-function decode(a){const ac=ctx();return new Promise((ok,no)=>{let done=false;const Y=b=>{if(!done){done=true;ok(b)}},N=e=>{if(!done){done=true;no(e||new Error('çözme'))}};
-  setTimeout(()=>N(new Error('çözme zaman aşımı')),20000);try{const p=ac.decodeAudioData(a.slice(0),Y,N);if(p&&p.then)p.then(Y,N)}catch(e){N(e)}})}
+function decode(a,lim=120000){const ac=ctx();return new Promise((ok,no)=>{let done=false;const Y=b=>{if(!done){done=true;ok(b)}},N=e=>{if(!done){done=true;no(e||new Error('çözme'))}};
+  setTimeout(()=>N(new Error('çözme zaman aşımı')),lim);try{const p=ac.decodeAudioData(a.slice(0),Y,N);if(p&&p.then)p.then(Y,N)}catch(e){N(e)}})}
 async function getBuf(id){if(cache[id])return cache[id];if(loading[id])return loading[id];
  loading[id]=(async()=>cache[id]=await decode(await rawGet(id)))();
  try{return await loading[id]}finally{delete loading[id]}}
@@ -424,7 +430,8 @@ const player={gen:0,srcs:[],buf:null,intro:null,pending:null,lag:0,S:null,off:0,
    clearInterval(slow);this.loading=false;
    if(g!==this.gen)return;$('vmsg').textContent='';const xf=!!ambSrc;ambStop(track===0?6:4);const fi=this.fadeIn||0;this.fadeIn=0;if(b)this.buf=b;setTimeout(()=>{if(g===this.gen&&AC.state!=='running')$('vmsg').textContent='Ses kapalı görünüyor: ekrana bir kez dokun. Telefondaysan sessiz modu kapat.'},1500);const keep=[T.id,(TR[track+1]||{}).id];for(const k in cache)if(!keep.includes(k))delete cache[k];$('vmsg').textContent='';this.start(0,xf?(track===0?4.5:3):fi);
    if(!b)full.then(x=>{if(g===this.gen)this.gotFull(x)}).catch(e=>{if(g===this.gen)$('vmsg').textContent='Şarkı yüklenemedi ('+((e&&e.message)||'?')+'). Sayfayı yenileyip tekrar dene.'});
-   const nx=TR[track+1];if(nx)full.then(()=>introGet(nx.id)).catch(()=>{})}
+   // the next song is made fully ready while this one plays, so switching never waits
+   const nx=TR[track+1];if(nx)full.then(()=>introGet(nx.id)).then(()=>getBuf(nx.id)).catch(()=>{})}
   catch(e){clearInterval(slow);this.loading=false;if(g===this.gen)$('vmsg').textContent='Şarkı yüklenemedi ('+((e&&e.message)||'?')+'). Sayfayı yenileyip tekrar dene.'}}};
 let LDdone=false;   // set when the loading screen has what it needs; nothing else downloads before that
 function idle(){return new Promise(r=>{const ch=()=>{if(LDdone&&!player.loading)r();else setTimeout(ch,200)};ch()})}
@@ -438,7 +445,7 @@ const AMBF={yas:'a/ambiyans.mp3',benim:'a/amb_benim.mp3',kendimi:'a/amb_kendimi.
 let ambSrc=null,ambGain=null,ambLP=null,ambKey=null,openingDone=false;
 // WAV only: Safari can hang decoding FLAC, and a hung decode blocks every decode after it, the songs included
 function ambLoad(id='yas'){const get=u=>{const t0=performance.now();return aget(u).then(r=>{if(!r.ok)throw new Error('fetch');return r.arrayBuffer()}).then(a=>{
-  return decode(a)})};
+  return decode(a,20000)})};
  if(!AMBB[id])AMBB[id]=get(AMBF[id]).catch(e=>{delete AMBB[id];throw e});return AMBB[id]}
 /* which drone belongs where: the opening one (Yaş Aldım's F minor) under prologue and cover until a song first plays; each song's own key on its own page */
 function ambWant(k){if(k==='pro'||k==='cover')return openingDone?null:'yas';if(/^t\d$/.test(k))return TR[+k[1]].id;return null}
@@ -513,9 +520,11 @@ const gate=setTimeout(showGo,10000);
 ambLoad((TR[HASH[location.hash.slice(1)]]||TR[0]).id).then(()=>{clearTimeout(gate);showGo();const v=$('wakev');if(cur==='wake'){v.preload='auto';v.src='img/wake.mp4'}(async()=>{for(const id of ['yas','benim','kendimi','duydugun']){await idle();await ambLoad(id).catch(()=>{})}})()}).catch(()=>{showGo();const v=$('wakev');v.src='img/wake.mp4'});
 /* loading screen: whichever page a QR opens, it stays up until that page's song (first 20 s), ambience, pictures and type are in, so nothing waits after it.
    Then the other songs' first 20 s and ambiences follow in the background, so whichever song the listener jumps to starts at once */
-(()=>{const L=$('ld'),t=L.querySelector('.t'),bar=L.querySelector('i');const W='Evren yükleniyor';
- t.innerHTML='<div>'+W.split(' ').map(w=>'<span class="w">'+[...w].map(c=>'<span>'+c+'</span>').join('')+'</span>').join(' ')+'</div>';
- const SP=[...t.querySelectorAll('.w span')],T0=performance.now()/1000+.35,TY=1.6;let DIS=0;
+(()=>{const L=$('ld'),t=L.querySelector('.t'),bar=L.querySelector('i');const W='Sen De Orda Olmalıydın',W2='Evren yükleniyor';
+ // the album title as before, and under it, small, "Evren yükleniyor"; both typed and burned away like a lyric line
+ const line=x=>x.split(' ').map(w=>'<span class="w">'+[...w].map(c=>'<span>'+c+'</span>').join('')+'</span>').join(' ');
+ t.innerHTML='<div>'+line(W)+'</div><div class="sub">'+line(W2)+'</div>';
+ const SP=[...t.querySelectorAll('.w span')],T0=performance.now()/1000+.35,TY=2.5;let DIS=0;
  // the lyric-video rules, frame by frame: keys typed across 1.6 s; on leaving, each letter reddens, blurs and fades in a scattered order over 1.2 s
  const draw=()=>{const now=performance.now()/1000,n=SP.length;
   for(let i=0;i<n;i++){const age=now-(T0+TY*i/n),el=SP[i];if(age<0){el.style.opacity=0;continue}
@@ -530,13 +539,15 @@ ambLoad((TR[HASH[location.hash.slice(1)]]||TR[0]).id).then(()=>{clearTimeout(gat
  const prog=()=>{let n=0;for(const k in W8)n+=GOT[k]?W8[k]:k.startsWith('full:')?(PROG[k.slice(5)]||0)*W8[k]:0;return Math.min(1,n/TOT)};
  let shown=0;(function fill(){const p=prog();shown+=(p-shown)*.12;bar.style.transform='scaleX('+shown.toFixed(4)+')';if(!LDdone)requestAnimationFrame(fill)})();
  const jobs=[];const add=(k,n,p)=>{w(k,n);jobs.push(p.then(()=>got(k),()=>got(k)))};
+ songs().then(async S=>{const u=[];for(const T of TR){u.push(S[T.id].lo,S[T.id].lo.replace(/all\.(\w+)$/,'intro.$1'),AMBF[T.id])}
+  if((await Promise.all(u.map(cacheHas))).every(Boolean)&&!L.classList.contains('out')){L.classList.add('out','gone');setTimeout(()=>L.remove(),1300)}}).catch(()=>{});
  add('fonts',2e4,document.fonts?document.fonts.ready:Promise.resolve());
  for(const f of ['cover.jpg','yas.jpg','benim.jpg','kendimi.jpg','duydugun.jpg','eyes.webp','sig.webp']){const im=new Image();im.src='img/'+f;add('img:'+f,2.5e5,im.decode?im.decode().catch(()=>{}):Promise.resolve())}
  for(const T of TR)add('amb:'+T.id,2.3e5,ambLoad(T.id).catch(()=>{}));
  jobs.push(songs().then(async S=>{const i0=TR.findIndex(x=>x.id===tid),order=TR.map((_,k)=>TR[(i0+k)%TR.length].id);
-  for(const id of order){w('intro:'+id,S[id].zi||1e6);w('full:'+id,S[id].zb||7e6)}w('dec',4e6);
+  for(const id of order){w('intro:'+id,S[id].zi||1e6);w('full:'+id,S[id].zb||7e6)}
   // this page's song: intro, whole file, decoded and ready to play
-  await introGet(tid).catch(()=>{});got('intro:'+tid);await rawGet(tid).catch(()=>{});got('full:'+tid);await getBuf(tid).catch(()=>{});got('dec');
+  await introGet(tid).catch(()=>{});got('intro:'+tid);await rawGet(tid).catch(()=>{});got('full:'+tid);getBuf(tid).catch(()=>{});
   // every other song: intro (ready to play) and whole file (in memory)
   for(const id of order.slice(1)){await introGet(id).catch(()=>{});got('intro:'+id);await rawGet(id).catch(()=>{});got('full:'+id)}}).catch(()=>{}));
  const t0=performance.now();
