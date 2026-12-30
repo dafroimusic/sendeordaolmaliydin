@@ -122,6 +122,7 @@ button{font:inherit;color:inherit}
 #pro .txt{position:absolute;left:max(6vw,20px);top:50%;translate:0 -50%;width:min(620px,88vw);font-size:clamp(18px,2.1vw,23px);line-height:1.7}
 #pro .txt span.s{transition:opacity 1.6s,color 1.6s}
 #pro .txt span.old{opacity:.32}
+#pro .txt .kh{visibility:hidden}
 #pro .txt.final{width:auto;max-width:none;white-space:nowrap;font-size:clamp(20px,4.6vw,52px);line-height:1.15;color:#ffd8d6}
 #pro .skip{position:absolute;right:16px;bottom:74px;transition:opacity .8s}
 #pro .next{position:absolute;left:max(6vw,20px);bottom:max(14vh,96px);background:none;border:0;border-bottom:1px solid #ff3b3066;padding:8px 2px;min-height:44px;cursor:pointer;color:#ffe3e1;font-size:clamp(20px,2.2vw,24px);letter-spacing:.04em;text-shadow:0 0 10px #ff3b30,0 0 30px #ff3b3077;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity 2.4s ease,transform 2.4s ease,visibility 0s 2.4s,border-color .4s,text-shadow .4s}
@@ -338,7 +339,9 @@ async function prologue(tok){const box=$('protxt');box.innerHTML='';box.style.tr
  setTimeout(()=>$('pro').classList.add('lit'),400);
  for(const para of PRO){
   box.classList.toggle('final',para===PRO[PRO.length-1]);
-  for(const s of sentences(para)){const el=await type(box,s,para===PRO[PRO.length-1]?90:46,tok);if(!el)return;await sleep(RM?400:650)}
+  // the whole paragraph is laid out first, invisible, so every line already sits in its final place: typing only reveals the letters, nothing shifts
+  const ms=para===PRO[PRO.length-1]?90:46,S=sentences(para).map(t=>{const s=document.createElement('span');s.className='s';for(const ch of t){const k=document.createElement('span');k.className='kh';k.textContent=ch;s.append(k)}box.append(s);return s});
+  for(const s of S){for(const k of s.children){if(tok!==typing)return;k.className='k';const ch=k.textContent;await sleep(RM?0:(ch==='…'||ch==='.'?ms*9:ch===','||ch===';'?ms*5:ms))}await sleep(RM?400:650)}
   await sleep(1600);if(tok!==typing)return;
   if(para===PRO[PRO.length-1])break;
   box.style.transition='opacity 2.6s ease, filter 2.6s ease';box.style.opacity='0';box.style.filter='blur(3px)';
